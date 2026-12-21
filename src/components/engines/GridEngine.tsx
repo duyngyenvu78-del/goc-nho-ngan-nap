@@ -3,14 +3,14 @@ import type { EngineHandle, EngineProps, GridStage } from '../../types/game'
 import { sound } from '../../audio/soundEngine'
 import { ItemSprite } from '../ItemSprite'
 import { bounds, generateGrid, rotateCells, type Cell } from './gridGen'
-import { HandTap, Panel, Spotlight, trackPointer } from './shared'
+import { HandTap, Panel, Spotlight, pushHist, trackPointer, useAutoSave } from './shared'
 import { shade } from '../../rng'
 
 interface PS { pos: { r: number; c: number } | null; rot: number }
 const BX_TOP = 22
 
 export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(function GridEngine(props, ref) {
-  const { stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked } = props
+  const { stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked, initial, onState } = props
   const pieces = useMemo(() => generateGrid(stage), [stage])
   const { rows, cols } = stage
 
@@ -54,8 +54,17 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
   }, [pieces, cols, rows])
 
   const init = useCallback((): PS[] => pieces.map((p) => ({ pos: null, rot: p.rot0 })), [pieces])
-  const [ps, setPs] = useState<PS[]>(init)
-  const [hist, setHist] = useState<PS[][]>([])
+  const snap0 = useMemo(() => {
+    const d = initial as { ps?: unknown; hist?: unknown } | undefined
+    const okPs = (a: unknown): a is PS[] => Array.isArray(a) && a.length === pieces.length && a.every((x: PS) =>
+      x && Number.isInteger(x.rot) && (x.pos === null || (Number.isInteger(x.pos?.r) && Number.isInteger(x.pos?.c))))
+    if (!d || !okPs(d.ps)) return null
+    return { ps: d.ps, hist: Array.isArray(d.hist) ? (d.hist as unknown[]).filter(okPs).slice(-20) : [] }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [ps, setPs] = useState<PS[]>(() => snap0?.ps ?? init())
+  const [hist, setHist] = useState<PS[][]>(() => snap0?.hist ?? [])
+  const [spring, setSpring] = useState<number | null>(null)
+  useAutoSave(onState, () => ({ ps, hist }), [ps, hist])
   const [drag, setDrag] = useState<{ i: number; x: number; y: number } | null>(null)
   const [sel, setSel] = useState<number | null>(null)
   const [shakeI, setShakeI] = useState<number | null>(null)
@@ -84,7 +93,7 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
     if (placedCount === pieces.length && !doneRef.current) { doneRef.current = true; setSel(null); setTimeout(onDone, 350) }
   }, [placedCount]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const commit = (next: PS[]) => { setHist((h) => [...h.slice(-40), psRef.current]); setPs(next); onAction('move') }
+  const commit = (next: PS[]) => { setHist((h) => pushHist(h, psRef.current)); setPs(next); onAction('move') }
 
   const rotatePiece = (i: number) => {
     const cur = psRef.current[i]; const nr = (cur.rot + 1) % 4
@@ -109,7 +118,6 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
     if (locked || doneRef.current) return
     e.stopPropagation(); e.preventDefault()
     const from = psRef.current[i]
-    const startPos = from.pos
     setSel(i); markTutorial('drag')
     let started = false
     trackPointer(e, toLocal, scale, {
@@ -135,12 +143,10 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
         if (ok) {
           commit(base.map((s, k) => (k === i ? { pos: { r: ok[0], c: ok[1] }, rot: from.rot } : s)))
           sound.ui('snap', 'soft'); sound.vibrate(20)
-        } else if (startPos) {
-          // dropped off-board / invalid: send back to the tray
-          commit(base.map((s, k) => (k === i ? { ...s, pos: null } : s)))
-          sound.material('soft')
         } else {
-          setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.material('soft')
+          // dropped out of bounds / overlapping: spring back to the previous cell, or to the tray
+          setSpring(i); setTimeout(() => setSpring((v) => (v === i ? null : v)), 520)
+          sound.material('soft'); sound.vibrate(8)
         }
       },
     })
@@ -168,7 +174,7 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
         return hitsTarget ? { ...s, pos: null } : s
       })
       next[i] = { pos: { r: p.solR, c: p.solC }, rot: 0 }
-      setHist((h) => [...h.slice(-40), cur]); setPs(next)
+      setHist((h) => pushHist(h, cur)); setPs(next)
       const b = bounds(p.base)
       setSpot({ x: L.bx + (p.solC + b.w / 2) * L.c, y: L.by + (p.solR + b.h / 2) * L.c })
       setTimeout(() => setSpot(null), 1600)
@@ -198,7 +204,7 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
         style={{
           position: 'absolute', left: 0, top: 0, width: W, height: H, zIndex: z, touchAction: 'none', cursor: 'grab',
           transform: `translate(${tx}px, ${ty}px) scale(${k}) rotate(${rot}deg)`,
-          transition: anim ? 'transform .32s cubic-bezier(.2,.9,.3,1.1)' : 'none',
+          transition: !anim ? 'none' : spring === i ? 'transform .5s cubic-bezier(.34,1.56,.64,1)' : 'transform .32s cubic-bezier(.2,.9,.3,1.1)',
           filter: drag?.i === i ? 'drop-shadow(-6px 12px 8px rgba(92,68,52,.28))' : 'drop-shadow(-2px 3px 1.5px rgba(92,68,52,.28))',
           ['--i' as string]: i,
         }}>

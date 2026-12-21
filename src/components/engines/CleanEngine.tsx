@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import type { CleanStage, EngineHandle, EngineProps } from '../../types/game'
 import { sound } from '../../audio/soundEngine'
 import { ItemSprite } from '../ItemSprite'
-import { HandDrag, Panel, trackPointer } from './shared'
+import { HandDrag, Panel, UNDO_MAX, pushHist, trackPointer, useAutoSave } from './shared'
 import { mulberry32 } from '../../rng'
 
 const SX = 18, SY = 34, SW = 324, SH = 430 // surface rect (virtual px)
@@ -39,9 +39,34 @@ function paintMess(ctx: CanvasRenderingContext2D, mess: string, seed: number) {
   }
 }
 
-function Wipe({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite, locked, fwd }: EngineProps<CleanStage> & Fwd) {
+/** A recorded wipe: 's' = sponge stroke (flat x,y pairs), 'c' = hint circles (flat x,y,r triples). Canvas coords. */
+interface Stroke { k: 's' | 'c'; p: number[] }
+interface WipeSnap { seed: number; strokes: Stroke[]; baked: number }
+const newSeed = () => 1000 + Math.floor(Math.random() * 9000)
+
+function replayStroke(ctx: CanvasRenderingContext2D, st: Stroke) {
+  ctx.save(); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalCompositeOperation = 'destination-out'
+  if (st.k === 's') {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 56; ctx.strokeStyle = '#000'
+    ctx.beginPath(); ctx.moveTo(st.p[0], st.p[1])
+    if (st.p.length === 2) ctx.lineTo(st.p[0] + 0.01, st.p[1])
+    for (let i = 2; i < st.p.length; i += 2) ctx.lineTo(st.p[i], st.p[i + 1])
+    ctx.stroke()
+  } else {
+    for (let i = 0; i + 2 < st.p.length; i += 3) { ctx.beginPath(); ctx.arc(st.p[i], st.p[i + 1], st.p[i + 2], 0, Math.PI * 2); ctx.fill() }
+  }
+  ctx.restore()
+}
+
+function Wipe({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite, locked, initial, onState, fwd }: EngineProps<CleanStage> & Fwd) {
   const cv = useRef<HTMLCanvasElement>(null)
-  const [seed, setSeed] = useState(() => 1000 + Math.floor(Math.random() * 9000))
+  const [sv, setSv] = useState<WipeSnap>(() => {
+    const d = initial as Partial<WipeSnap> | undefined
+    const ok = d && Number.isFinite(d.seed) && Array.isArray(d.strokes) && d.strokes.every((x) => x && (x.k === 's' || x.k === 'c') && Array.isArray(x.p) && x.p.every(Number.isFinite))
+    return ok ? { seed: d!.seed!, strokes: d!.strokes!, baked: Math.max(0, Math.min(d!.baked ?? 0, d!.strokes!.length)) } : { seed: newSeed(), strokes: [], baked: 0 }
+  })
+  const svRef = useRef(sv); svRef.current = sv
+  useAutoSave(onState, () => sv, [sv])
   const [sponge, setSponge] = useState<{ x: number; y: number } | null>(null)
   const [fading, setFading] = useState(false)
   const dirty = useRef<[number, number][]>([])
@@ -53,12 +78,27 @@ function Wipe({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, m
   useEffect(() => {
     const c = cv.current!; const ctx = c.getContext('2d', { willReadFrequently: true })!
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.scale(DPR, DPR)
-    paintMess(ctx, mess, seed)
+    paintMess(ctx, mess, sv.seed)
     const data = ctx.getImageData(0, 0, c.width, c.height).data
     const pts: [number, number][] = []
     for (let y = 8; y < c.height; y += 16) for (let x = 8; x < c.width; x += 16) if (data[(y * c.width + x) * 4 + 3] > 60) pts.push([x, y])
     dirty.current = pts; doneRef.current = false; frac.current = 0; setFading(false); onProgress(0, 4)
-  }, [seed]) // eslint-disable-line react-hooks/exhaustive-deps
+    // restore saved stains: replay every recorded stroke on top of the pristine mess
+    if (svRef.current.strokes.length) { svRef.current.strokes.forEach((st) => replayStroke(ctx, st)); measure() }
+  }, [sv.seed]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** repaint from scratch with a given stroke list (undo) */
+  const repaint = (strokes: Stroke[]) => {
+    const c = cv.current!; const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.scale(DPR, DPR)
+    paintMess(ctx, mess, svRef.current.seed)
+    strokes.forEach((st) => replayStroke(ctx, st))
+    doneRef.current = false; setFading(false); measure()
+  }
+  const commitStroke = (st: Stroke) => setSv((v) => {
+    const strokes = [...v.strokes, st]
+    return { ...v, strokes, baked: Math.max(v.baked, strokes.length - UNDO_MAX) }
+  })
 
   const measure = () => {
     const c = cv.current!; const ctx = c.getContext('2d', { willReadFrequently: true })!
@@ -91,22 +131,39 @@ function Wipe({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, m
       last.current = { x: px, y: py }
     }
     const p0 = toLocal(e.clientX, e.clientY)
+    const rec: number[] = [Math.round(p0.x - SX), Math.round(p0.y - SY)]
     last.current = null; draw(p0.x, p0.y); setSponge(p0); sound.swish()
     trackPointer(e, toLocal, scale, {
-      move: (p) => { draw(p.x, p.y); setSponge({ x: p.x, y: p.y }); sound.swish(); if (++n % 6 === 0) measure() },
-      end: () => { last.current = null; setSponge(null); measure(); onAction('move') },
+      move: (p) => {
+        draw(p.x, p.y); setSponge({ x: p.x, y: p.y }); sound.swish(); if (++n % 6 === 0) measure()
+        const x = Math.round(p.x - SX), y = Math.round(p.y - SY)
+        if (Math.hypot(x - rec[rec.length - 2], y - rec[rec.length - 1]) >= 3) rec.push(x, y)
+      },
+      end: (p) => {
+        last.current = null; setSponge(null)
+        const x = Math.round(p.x - SX), y = Math.round(p.y - SY)
+        if (p.moved && (x !== rec[rec.length - 2] || y !== rec[rec.length - 1])) rec.push(x, y)
+        commitStroke({ k: 's', p: rec }); measure(); onAction('move')
+      },
     })
   }
 
   useImperativeHandle(fwd, () => ({
-    undo: () => { /* wiping cannot be undone */ },
-    reset: () => setSeed(1000 + Math.floor(Math.random() * 9000)),
+    undo: () => {
+      const v = svRef.current
+      if (v.strokes.length <= v.baked) return
+      const strokes = v.strokes.slice(0, -1)
+      setSv({ ...v, strokes }); repaint(strokes); sound.ui('pop_up')
+    },
+    reset: () => setSv({ seed: newSeed(), strokes: [], baked: 0 }),
     hint: () => {
       const pts = dirty.current; if (!pts.length) return
+      const circles: number[] = []
       for (let i = 0; i < Math.ceil(pts.length / 40); i++) {
         const [x, y] = pts[Math.floor(Math.random() * pts.length)]
-        eraseCircle(x / DPR, y / DPR, 70)
+        eraseCircle(x / DPR, y / DPR, 70); circles.push(Math.round(x / DPR), Math.round(y / DPR), 70)
       }
+      commitStroke({ k: 'c', p: circles })
       sound.material('clean'); measure()
     },
   }))
@@ -129,7 +186,7 @@ function Wipe({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, m
   )
 }
 
-function Sweep({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked, fwd }: EngineProps<CleanStage> & Fwd) {
+function Sweep({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked, initial, onState, fwd }: EngineProps<CleanStage> & Fwd) {
   const n = stage.n ?? 6
   const crumbs = useMemo(() => {
     const rnd = mulberry32(n * 977 + 13)
@@ -138,11 +195,17 @@ function Sweep({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, 
       c: stage.mess === 'dust' ? ['#9A8E86', '#B3A79E', '#8C7F78'][i % 3] : ['#C98F63', '#A87050', '#E3B98F'][i % 3],
     }))
   }, [n, stage.mess])
-  const [gone, setGone] = useState<boolean[]>(() => Array(n).fill(false))
+  const snap0 = useMemo(() => {
+    const d = initial as { gone?: unknown; hist?: unknown } | undefined
+    if (!d || !Array.isArray(d.gone) || d.gone.length !== n) return null
+    return { gone: (d.gone as unknown[]).map(Boolean), hist: Array.isArray(d.hist) ? (d.hist as unknown[]).filter((v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n).slice(-UNDO_MAX) : [] }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [gone, setGone] = useState<boolean[]>(() => snap0?.gone ?? Array(n).fill(false))
   const [flying, setFlying] = useState<number | null>(null)
   const [drag, setDrag] = useState<{ i: number; x: number; y: number } | null>(null)
   const [binWob, setBinWob] = useState(0)
-  const [hist, setHist] = useState<number[]>([])
+  const [hist, setHist] = useState<number[]>(() => snap0?.hist ?? [])
+  useAutoSave(onState, () => ({ gone, hist }), [gone, hist])
   const doneRef = useRef(false)
   const gRef = useRef(gone); gRef.current = gone
   const left = gone.filter((g) => !g).length
@@ -153,7 +216,7 @@ function Sweep({ stage, toLocal, scale, onProgress, onDone, onAction, tutorial, 
   }, [left]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const sweepAway = (i: number) => {
-    setGone((g) => g.map((v, k) => (k === i ? true : v))); setHist((h) => [...h, i]); setBinWob((b) => b + 1)
+    setGone((g) => g.map((v, k) => (k === i ? true : v))); setHist((h) => pushHist(h, i)); setBinWob((b) => b + 1)
     sound.material('soft'); sound.ui('snap', 'soft'); sound.vibrate(20); onAction('move')
   }
 

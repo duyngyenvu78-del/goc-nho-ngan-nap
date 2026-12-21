@@ -2,11 +2,11 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import type { EngineHandle, EngineProps, RuleStage } from '../../types/game'
 import { sound } from '../../audio/soundEngine'
 import { ItemSprite } from '../ItemSprite'
-import { Spotlight, trackPointer } from './shared'
+import { LockTick, Spotlight, pushHist, trackPointer, useAutoSave } from './shared'
 import { mulberry32, shuffled } from '../../rng'
 
 export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(function RuleEngine(props, ref) {
-  const { stage, toLocal, scale, onProgress, onDone, onAction, locked } = props
+  const { stage, toLocal, scale, onProgress, onDone, onAction, locked, initial, onState } = props
   const items = stage.items, n = items.length
   const isGroups = stage.mode === 'groups'
 
@@ -53,8 +53,15 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
     return Math.max(asc, desc)
   }
 
-  const [arr, setArr] = useState<number[]>(initArr)
-  const [hist, setHist] = useState<number[][]>([])
+  const snap0 = useMemo(() => {
+    const d = initial as { arr?: unknown; hist?: unknown } | undefined
+    const okA = (a: unknown): a is number[] => Array.isArray(a) && a.length === n && new Set(a).size === n && a.every((v) => Number.isInteger(v) && v >= 0 && v < n)
+    if (!d || !okA(d.arr)) return null
+    return { arr: d.arr, hist: Array.isArray(d.hist) ? (d.hist as unknown[]).filter(okA).slice(-20) : [] }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [arr, setArr] = useState<number[]>(() => snap0?.arr ?? initArr())
+  const [hist, setHist] = useState<number[][]>(() => snap0?.hist ?? [])
+  useAutoSave(onState, () => ({ arr, hist }), [arr, hist])
   const [drag, setDrag] = useState<{ it: number; x: number; y: number; over: number } | null>(null)
   const [shakeI, setShakeI] = useState<number | null>(null)
   const [spot, setSpot] = useState<number[]>([])
@@ -62,6 +69,19 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
   const aRef = useRef(arr); aRef.current = arr
 
   const correct = check(arr)
+  // smart lock: slots holding an item that is already in its final valid place
+  const lockedSlots = useMemo(() => {
+    const set = new Set<number>()
+    if (isGroups) { arr.forEach((it, s) => { if (items[it].cat === L.slots[s].cat) set.add(s) }); return set }
+    const vals = arr.map((it) => items[it].v ?? 0)
+    const okA = vals.map((v, s) => v === (items[target[s]].v ?? 0))
+    const okD = vals.map((v, s) => v === (items[target[n - 1 - s]].v ?? 0))
+    const ca = okA.filter(Boolean).length, cd = okD.filter(Boolean).length
+    // only commit to an orientation once it is unambiguous
+    vals.forEach((_, s) => { if (ca > cd ? okA[s] : cd > ca ? okD[s] : okA[s] && okD[s]) set.add(s) })
+    return set
+  }, [arr]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lockRef = useRef(lockedSlots); lockRef.current = lockedSlots
   useEffect(() => {
     onProgress(correct, n)
     if (correct === n && !doneRef.current) { doneRef.current = true; setTimeout(onDone, 350) }
@@ -75,12 +95,14 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
   }
   const swap = (a: number, b: number) => {
     const cur = aRef.current.slice();[cur[a], cur[b]] = [cur[b], cur[a]]
-    setHist((h) => [...h.slice(-40), aRef.current]); setArr(cur)
+    setHist((h) => pushHist(h, aRef.current)); setArr(cur)
   }
 
   const onDown = (it: number, e: React.PointerEvent) => {
     if (locked || doneRef.current) return
-    e.preventDefault(); e.stopPropagation()
+    e.stopPropagation()
+    if (lockRef.current.has(aRef.current.indexOf(it))) return
+    e.preventDefault()
     const from = aRef.current.indexOf(it)
     trackPointer(e, toLocal, scale, {
       move: (p) => {
@@ -91,7 +113,8 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
         setDrag(null)
         if (!p.moved) return
         const to = nearest(p.dx, p.dy)
-        if (to !== from) { swap(from, to); sound.ui('snap', 'wood'); sound.vibrate(20); onAction('move') }
+        if (lockRef.current.has(to)) { setShakeI(it); setTimeout(() => setShakeI(null), 320); sound.material('soft'); sound.resetCombo() }
+        else if (to !== from) { swap(from, to); sound.ui('snap', 'wood'); sound.vibrate(20); onAction('move') }
         else { sound.material('soft'); sound.resetCombo() }
       },
     })
@@ -159,7 +182,7 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
         return (
           <div key={i} className={`cb ${shakeI === i ? 'shake' : ''}`} onPointerDown={(e) => onDown(i, e)}
             style={{
-              position: 'absolute', left: 0, top: 0, width: L.cs, height: h, display: 'grid', placeItems: 'center', touchAction: 'none', cursor: 'grab',
+              position: 'absolute', left: 0, top: 0, width: L.cs, height: h, display: 'grid', placeItems: 'center', touchAction: 'none', cursor: lockedSlots.has(slotOf(i)) ? 'default' : 'grab',
               zIndex: dragging ? 50 : 4, ['--i' as string]: i,
               transform: `translate(${x - L.cs / 2}px, ${y - h / 2}px) scale(${dragging ? 1.08 : 1}) rotate(${dragging ? 4 : 0}deg)`,
               transition: dragging ? 'none' : 'transform .38s cubic-bezier(.2,.9,.3,1.1)',
@@ -168,6 +191,7 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
             {/* expanded invisible hitbox */}
             <div style={{ position: 'absolute', left: -4, right: -4, top: -8, bottom: -10 }} />
             <ItemSprite k={it.k} c={it.c} h={h} w={w} />
+            {lockedSlots.has(slotOf(i)) && !dragging && <LockTick right={0} top={-2} />}
           </div>
         )
       })}

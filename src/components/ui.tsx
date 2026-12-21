@@ -42,3 +42,13 @@ export function Toggle({ on, onChange, icon, label }: { on: boolean; onChange: (
     </button>
   )
 }
+
+/** Subtle "in progress" badge for levels that have a saved draft. */
+export function ResumeBadge({ className = '', style }: { className?: string; style?: React.CSSProperties }) {
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full font-black text-white text-[10px] leading-none px-2 py-1 ${className}`}
+      style={{ background: 'var(--peach)', boxShadow: '0 2px 4px rgba(0,0,0,.2)', ...style }}>
+      <span className="rounded-full" style={{ width: 6, height: 6, background: '#fff', animation: 'glow 1.2s ease-in-out infinite' }} />Đang dở
+    </span>
+  )
+}

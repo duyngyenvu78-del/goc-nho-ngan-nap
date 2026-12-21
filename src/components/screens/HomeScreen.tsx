@@ -1,7 +1,8 @@
 import { BackgroundScene } from '../BackgroundScene'
 import { CoinSvg, StarJar } from '../Icons'
 import { ItemSprite } from '../ItemSprite'
-import { RoundBtn } from '../ui'
+import { ResumeBadge, RoundBtn } from '../ui'
+import { useDrafts } from '../../services/drafts'
 import { LEVELS, MAX_STARS, chapterOf } from '../../data/levels'
 import { QUESTS } from '../../data/quests'
 import { useSave } from '../../store'
@@ -13,6 +14,7 @@ interface Props { onPlay: () => void; onOpen: (m: HomeModal) => void }
 
 export function HomeScreen({ onPlay, onOpen }: Props) {
   const { save, update } = useSave()
+  const drafts = useDrafts()
   const cur = LEVELS[Math.min(save.current, LEVELS.length) - 1]
   const returning = save.played
   const muted = !save.settings.bgm && !save.settings.sfx
@@ -55,7 +57,7 @@ export function HomeScreen({ onPlay, onOpen }: Props) {
                 <span className="font-black text-[13px] -mt-1">{cur.id}</span>
               </div>
               <div className="flex-1 min-w-0 text-ink">
-                <div className="font-black text-[13px] opacity-60">Màn {cur.id}</div>
+                <div className="font-black text-[13px] opacity-60 flex items-center gap-2">Màn {cur.id}{drafts[cur.id] && <ResumeBadge />}</div>
                 <div className="font-black text-[18px] leading-tight" style={{ color: '#4A3B32' }}>{cur.title}</div>
               </div>
             </div>

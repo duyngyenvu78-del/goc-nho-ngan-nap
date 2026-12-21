@@ -3,25 +3,33 @@ import type { EngineHandle, EngineProps, FinishStage } from '../../types/game'
 import { sound } from '../../audio/soundEngine'
 import { ItemSprite } from '../ItemSprite'
 import { clamp } from '../../rng'
-import { HandDrag, trackPointer } from './shared'
+import { HandDrag, trackPointer, useAutoSave } from './shared'
 
 /** Finishing actions: zip suitcase, switch lamp, close door, close trunk. One progress value 0..1. */
 export const FinishEngine = forwardRef<EngineHandle, EngineProps<FinishStage>>(function FinishEngine(props, ref) {
-  const { stage, toLocal, scale, onProgress, onDone, locked, tutorial } = props
-  const [p, setP] = useState(0)
-  const [finished, setFinished] = useState(false)
+  const { stage, toLocal, scale, onProgress, onDone, locked, tutorial, initial, onState } = props
+  const d0 = initial as { p?: unknown; finished?: unknown } | undefined
+  const p0r = typeof d0?.p === 'number' && d0.p >= 0 && d0.p <= 1 ? d0.p : 0
+  const [p, setP] = useState(p0r)
+  const [finished, setFinished] = useState(p0r >= 1 && d0?.finished === true)
+  const restoredRef = useRef(false)
+  const [rest, setRest] = useState(p0r) // value at the last release: the part worth saving
+  useAutoSave(onState, () => ({ p: rest, finished }), [rest, finished])
   const pRef = useRef(0); pRef.current = p
   const v = stage.variant
 
-  useEffect(() => { onProgress(0, 1) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    onProgress(0, 1)
+    if (p0r >= 1 && d0?.finished === true && !restoredRef.current) { restoredRef.current = true; onProgress(1, 1); setTimeout(onDone, 400) } // restored a finished action
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const finish = () => {
     if (finished) return
-    setFinished(true); setP(1); onProgress(1, 1)
+    setFinished(true); setP(1); setRest(1); onProgress(1, 1)
     if (v === 'zip') sound.ui('tape_slice'); else if (v === 'lamp') sound.ui('click_rotate'); else sound.material(v === 'trunk' ? 'metal' : 'wood')
     sound.vibrate(25); setTimeout(onDone, 700)
   }
 
-  useImperativeHandle(ref, () => ({ undo: () => {}, reset: () => { setP(0); setFinished(false) }, hint: () => finish() }))
+  useImperativeHandle(ref, () => ({ undo: () => {}, reset: () => { setP(0); setRest(0); setFinished(false) }, hint: () => finish() }))
 
   const grab = (axis: 'x' | 'y', sign: 1 | -1, len: number, e: React.PointerEvent) => {
     if (locked || finished) return
@@ -33,7 +41,7 @@ export const FinishEngine = forwardRef<EngineHandle, EngineProps<FinishStage>>(f
         const np = clamp(p0 + d / len, 0, 1); setP(np); sound.swish()
         if (np >= 0.96) finish()
       },
-      end: () => { if (pRef.current >= 0.9) finish() },
+      end: () => { if (pRef.current >= 0.9) finish(); else setRest(pRef.current) },
     })
   }
 

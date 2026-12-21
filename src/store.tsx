@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { SaveData } from './types/game'
 import { clearSave, defaultSave, loadSave, todayStr, writeSave } from './services/storage'
 import { MAX_STARS } from './data/levels'
+import { clearAllDrafts } from './services/drafts'
 
 interface Ctx { save: SaveData; update: (fn: (s: SaveData) => SaveData) => void; reset: () => void }
 const C = createContext<Ctx>(null as unknown as Ctx)
@@ -18,7 +19,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       return n
     })
   }, [])
-  const reset = useCallback(() => { clearSave(); setSave({ ...defaultSave(), settings: ref.current.settings, removeAds: ref.current.removeAds }) }, [])
+  const reset = useCallback(() => { clearSave(); clearAllDrafts(); setSave({ ...defaultSave(), settings: ref.current.settings, removeAds: ref.current.removeAds }) }, [])
   useEffect(() => { writeSave(save) }, [save])
   useEffect(() => { document.documentElement.dataset.theme = save.settings.dark ? 'dark' : 'light' }, [save.settings.dark])
   return <C.Provider value={{ save, update, reset }}>{children}</C.Provider>

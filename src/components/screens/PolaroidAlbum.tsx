@@ -1,4 +1,5 @@
-import { Modal } from '../ui'
+import { Modal, ResumeBadge } from '../ui'
+import { useDrafts } from '../../services/drafts'
 import { Icon, StarSvg } from '../Icons'
 import { ItemSprite } from '../ItemSprite'
 import { LEVELS, chapterOf } from '../../data/levels'
@@ -9,6 +10,7 @@ const CH_BG = ['linear-gradient(160deg,#F3DDBE,#E8C79A)', 'linear-gradient(160de
 
 export function PolaroidAlbum({ onClose, onPick }: { onClose: () => void; onPick: (id: number) => void }) {
   const { save } = useSave()
+  const drafts = useDrafts()
   return (
     <Modal onClose={onClose} wide>
       <div className="grid grid-cols-3 gap-x-3 gap-y-5 pt-6 pb-2" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
@@ -24,6 +26,7 @@ export function PolaroidAlbum({ onClose, onPick }: { onClose: () => void; onPick
                   {locked && <div className="absolute inset-0 grid place-items-center" style={{ background: 'rgba(70,60,55,.35)', color: '#fff' }}><Icon n="lock" size={22} /></div>}
                 </div>
                 <div className="text-center font-black text-[12px] leading-5" style={{ color: '#4A3B32', fontFamily: 'inherit' }}>{lv.id}</div>
+                {drafts[lv.id] && !locked && <ResumeBadge className="absolute" style={{ left: 4, top: 4, fontSize: 9, padding: '3px 6px' }} />}
               </div>
               {cleared && (
                 <div className="absolute grid place-items-center rounded-full anim-pop" style={{ right: -6, bottom: -6, width: 30, height: 30, background: 'radial-gradient(circle at 35% 30%, #F26B6B, #C0392B)', boxShadow: '0 2px 4px rgba(0,0,0,.3), inset 0 0 0 2px rgba(255,255,255,.3)' }}>

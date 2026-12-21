@@ -83,7 +83,7 @@ function Inner() {
       {screen === 'game' && game && <GameBoard key={game.run} level={game.level} mystery={game.mystery} onExit={() => { setScreen('home'); setVictory(null) }} onWin={onWin} />}
       {screen === 'game' && victory && (
         <VictoryModal
-          result={victory} mystery={victory.mystery} isLast={victory.level.id >= TOTAL_LEVELS}
+          result={victory} level={victory.level} mystery={victory.mystery} isLast={victory.level.id >= TOTAL_LEVELS}
           canMystery={!victory.mystery && victory.level.id % 5 === 0 && save.mystery < victory.level.id / 5}
           onX2={() => update((s) => ({ ...s, coins: s.coins + victory.coins }))}
           onNext={next} onHome={() => { setVictory(null); setScreen('home') }}

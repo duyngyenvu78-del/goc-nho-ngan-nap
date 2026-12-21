@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import type { EngineHandle, EngineProps, SlotStage } from '../../types/game'
 import { sound } from '../../audio/soundEngine'
 import { ItemSprite } from '../ItemSprite'
-import { HandDrag, Panel, Spotlight, trackPointer } from './shared'
+import { HandDrag, LockTick, Panel, Spotlight, pushHist, trackPointer, useAutoSave } from './shared'
 import { mulberry32, shuffled } from '../../rng'
 
 const MAT: Record<string, 'wood' | 'glass' | 'metal' | 'soft'> = {
@@ -12,7 +12,7 @@ const MAT: Record<string, 'wood' | 'glass' | 'metal' | 'soft'> = {
 }
 
 export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(function SlotEngine(props, ref) {
-  const { stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked } = props
+  const { stage, toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, locked, initial, onState } = props
   const items = stage.items, n = items.length
 
   const L = useMemo(() => {
@@ -38,8 +38,15 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
 
   const accepts = (i: number, j: number) => { const a = items[i], b = items[j]; return a.k === b.k && a.c === b.c && (a.s ?? 1) === (b.s ?? 1) }
 
-  const [placed, setPlaced] = useState<(number | null)[]>(() => Array(n).fill(null))
-  const [hist, setHist] = useState<(number | null)[][]>([])
+  const snap0 = useMemo(() => {
+    const d = initial as { placed?: unknown; hist?: unknown } | undefined
+    const okP = (a: unknown): a is (number | null)[] => Array.isArray(a) && a.length === n && a.every((v) => v === null || (Number.isInteger(v) && v >= 0 && v < n))
+    if (!d || !okP(d.placed)) return null
+    return { placed: d.placed, hist: Array.isArray(d.hist) ? (d.hist as unknown[]).filter(okP).slice(-20) : [] }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [placed, setPlaced] = useState<(number | null)[]>(() => snap0?.placed ?? Array(n).fill(null))
+  const [hist, setHist] = useState<(number | null)[][]>(() => snap0?.hist ?? [])
+  useAutoSave(onState, () => ({ placed, hist }), [placed, hist])
   const [drag, setDrag] = useState<{ i: number; x: number; y: number; near: number | null } | null>(null)
   const [shakeI, setShakeI] = useState<number | null>(null)
   const [spot, setSpot] = useState<number | null>(null)
@@ -65,9 +72,9 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
 
   const onDown = (i: number, e: React.PointerEvent) => {
     if (locked || doneRef.current) return
+    if (pRef.current[i] != null) { e.stopPropagation(); return } // smart lock: snapped items stay put
     e.preventDefault(); e.stopPropagation()
     markTutorial('drag')
-    const wasIn = pRef.current[i]
     const without = pRef.current.map((v, k) => (k === i ? null : v))
     trackPointer(e, toLocal, scale, {
       move: (p) => {
@@ -79,12 +86,11 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
         if (!p.moved) return
         const j = nearestSlot(i, p.dx, p.dy, without)
         if (j != null) {
-          setHist((h) => [...h.slice(-40), pRef.current])
+          setHist((h) => pushHist(h, pRef.current))
           setPlaced(without.map((v, k) => (k === i ? j : v)))
           // placed[] is indexed by item -> slot
           sound.ui('snap', MAT[items[i].k] ?? 'wood'); sound.vibrate(20); onAction('move')
         } else {
-          if (wasIn != null) { setPlaced(without); setHist((h) => [...h.slice(-40), pRef.current]) }
           setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.material('soft'); sound.resetCombo()
         }
       },
@@ -101,7 +107,7 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
         if (cur[i] != null) continue
         for (let j = 0; j < n; j++) {
           if (taken.has(j) || !accepts(i, j)) continue
-          setHist((h) => [...h.slice(-40), cur]); setPlaced(cur.map((v, k) => (k === i ? j : v)))
+          setHist((h) => pushHist(h, cur)); setPlaced(cur.map((v, k) => (k === i ? j : v)))
           setSpot(j); setTimeout(() => setSpot(null), 1500); sound.ui('snap', MAT[items[i].k] ?? 'wood'); return
         }
       }
@@ -132,7 +138,7 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
         return (
           <div key={'i' + i} className={`cb ${shakeI === i ? 'shake' : ''}`} onPointerDown={(e) => onDown(i, e)}
             style={{
-              position: 'absolute', left: 0, top: 0, width: L.cell, height: L.cell, display: 'grid', placeItems: 'center', touchAction: 'none', cursor: 'grab',
+              position: 'absolute', left: 0, top: 0, width: L.cell, height: L.cell, display: 'grid', placeItems: 'center', touchAction: 'none', cursor: slotJ != null ? 'default' : 'grab',
               zIndex: dragging ? 50 : slotJ != null ? 4 : 6,
               transform: `translate(${pos.x - L.cell / 2}px, ${pos.y - L.cell / 2}px) scale(${dragging ? 1.08 : 1}) rotate(${rot}deg)`,
               transition: dragging ? 'none' : 'transform .35s cubic-bezier(.2,.9,.3,1.1)',
@@ -140,6 +146,7 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
               ['--i' as string]: i,
             }}>
             <ItemSprite k={it.k} c={it.c} w={box} h={box} />
+            {slotJ != null && <LockTick right={L.cell * 0.12} top={L.cell * 0.1} />}
           </div>
         )
       })}

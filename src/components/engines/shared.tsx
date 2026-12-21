@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 export type ToLocal = (cx: number, cy: number) => { x: number; y: number }
 export interface DragPoint { x: number; y: number; dx: number; dy: number; moved: boolean; touch: boolean }
@@ -80,3 +80,29 @@ export function Panel({ x, y, w, h, children, r = 22, tone = 'card' }: { x: numb
     }}>{children}</div>
   )
 }
+
+/** Max number of undo steps kept per level. */
+export const UNDO_MAX = 20
+/** Push a snapshot on an undo stack, keeping at most UNDO_MAX entries. */
+export const pushHist = <T,>(h: T[], v: T): T[] => [...h.slice(-(UNDO_MAX - 1)), v]
+
+/**
+ * Reports a snapshot through `onState` whenever `deps` change (never for the initial/restored state,
+ * which is also safe under StrictMode's double effect).
+ */
+export function useAutoSave(onState: ((s: unknown) => void) | undefined, build: () => unknown, deps: unknown[]) {
+  const init = useRef(deps)
+  const cb = useRef(onState); cb.current = onState
+  const bld = useRef(build); bld.current = build
+  useEffect(() => {
+    if (deps.every((d, i) => Object.is(d, init.current[i]))) return
+    cb.current?.(bld.current())
+  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Small "locked in place" tick shown on snapped items. */
+export const LockTick = ({ right = 2, top = 2 }: { right?: number; top?: number }) => (
+  <span className="absolute pointer-events-none anim-pop grid place-items-center rounded-full" style={{ right, top, width: 14, height: 14, background: 'var(--avocado)', border: '2px solid var(--card)' }}>
+    <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 6.5l2.6 2.6L10 3.4" /></svg>
+  </span>
+)

@@ -52,6 +52,10 @@ export interface EngineProps<S> {
   markTutorial: (k: 'drag' | 'rotate' | 'clean') => void
   toolSprite: string
   locked: boolean
+  /** restored engine snapshot (from a level draft) */
+  initial?: unknown
+  /** called with a fresh snapshot after every state change */
+  onState?: (snap: unknown) => void
 }
 
 export interface Settings { bgm: boolean; sfx: boolean; haptics: boolean; dark: boolean; speed: boolean }
