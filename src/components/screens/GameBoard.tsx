@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EngineHandle, LevelDef, Stage } from '../../types/game'
 import { BackgroundScene } from '../BackgroundScene'
 import { Icon, StarSvg } from '../Icons'
-import { Modal, RoundBtn } from '../ui'
+import { Modal, RoundBtn, VolumeButton } from '../ui'
 import { SlotEngine } from '../engines/SlotEngine'
 import { GridEngine } from '../engines/GridEngine'
 import { RuleEngine } from '../engines/RuleEngine'
@@ -177,6 +177,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
             <span className="flex items-center gap-1 font-black text-[12px] tabular-nums"><Icon n="timer" size={17} />{speed ? `${mm}:${ss}` : 'x2'}</span>
           </button>
         )}
+        <VolumeButton size={44} />
       </div>
       {/* playfield */}
       <div ref={playRef} className="relative flex-1 min-h-0 z-10">

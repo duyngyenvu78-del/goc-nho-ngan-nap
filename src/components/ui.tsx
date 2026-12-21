@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSave } from '../store'
 import { Icon } from './Icons'
 import { sound } from '../audio/soundEngine'
 
@@ -50,5 +51,68 @@ export function ResumeBadge({ className = '', style }: { className?: string; sty
       style={{ background: 'var(--peach)', boxShadow: '0 2px 4px rgba(0,0,0,.2)', ...style }}>
       <span className="rounded-full" style={{ width: 6, height: 6, background: '#fff', animation: 'glow 1.2s ease-in-out infinite' }} />Đang dở
     </span>
+  )
+}
+
+export function VolumeSlider({ value, onChange, color }: { value: number; onChange: (v: number) => void; color?: string }) {
+  return (
+    <input type="range" min={0} max={100} step={1} value={Math.round(value * 100)} className="vol-range" aria-label="volume"
+      style={{ ['--p' as string]: `${value * 100}%`, ...(color ? { ['--c' as string]: color } : {}) }}
+      onChange={(e) => onChange(Number(e.target.value) / 100)} />
+  )
+}
+
+type VolKey = 'masterVolume' | 'bgmVolume' | 'sfxVolume'
+/** Sets a volume slider value: applies to the engine instantly (so the blip is audible) and persists it. */
+export function useVolumeSetter() {
+  const { update } = useSave()
+  return (k: VolKey, v: number) => {
+    sound.unlock()
+    sound.setVolumes({ master: k === 'masterVolume' ? v : undefined, bgm: k === 'bgmVolume' ? v : undefined, sfx: k === 'sfxVolume' ? v : undefined })
+    sound.preview(v)
+    update((s) => ({ ...s, settings: { ...s.settings, [k]: v } }))
+  }
+}
+
+/** Speaker button that opens a floating master-volume popover. */
+export function VolumeButton({ size = 46 }: { size?: number }) {
+  const { save, update } = useSave()
+  const setVol = useVolumeSetter()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const prev = useRef(0.85)
+  const { masterVolume: mv, bgm, sfx } = save.settings
+  const muted = mv <= 0 || (!bgm && !sfx)
+  if (mv > 0) prev.current = mv
+  useEffect(() => {
+    if (!open) return
+    const h = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('pointerdown', h); return () => document.removeEventListener('pointerdown', h)
+  }, [open])
+  const toggleMute = () => {
+    if (muted) {
+      const v = prev.current || 0.85
+      sound.setVolumes({ master: v })
+      update((s) => ({ ...s, settings: { ...s.settings, masterVolume: v, bgm: true, sfx: true } }))
+      setTimeout(() => sound.preview(v), 60)
+    } else {
+      sound.setVolumes({ master: 0 })
+      update((s) => ({ ...s, settings: { ...s.settings, masterVolume: 0 } }))
+    }
+  }
+  const icon = muted ? 'mute' : mv < 0.4 ? 'soundLow' : 'sound'
+  return (
+    <div ref={box} className="relative">
+      <RoundBtn icon={icon} size={size} label="volume" onClick={() => setOpen((o) => !o)} />
+      {open && (
+        <div className="glass absolute right-0 z-30 flex items-center gap-2 rounded-3xl px-3 touch-none-all" style={{ top: size + 8, width: 230, height: 56, animation: 'zoomIn .18s ease-out both', transformOrigin: 'top right' }}>
+          <button aria-label="mute" onClick={toggleMute} className="grid place-items-center rounded-full shrink-0" style={{ width: 36, height: 36, background: 'var(--slot)', color: 'var(--ink)' }}>
+            <Icon n={muted ? 'mute' : 'sound'} size={20} />
+          </button>
+          <div className="flex-1 min-w-0"><VolumeSlider value={muted && mv <= 0 ? 0 : mv} onChange={(v) => { if (!bgm && !sfx && v > 0) update((s) => ({ ...s, settings: { ...s.settings, bgm: true, sfx: true } })); setVol('masterVolume', v) }} /></div>
+          <span className="font-black text-[13px] tabular-nums text-right" style={{ width: 38 }}>{Math.round(mv * 100)}%</span>
+        </div>
+      )}
+    </div>
   )
 }

@@ -56,7 +56,53 @@ class SoundEngine {
   private ambience: string | null = null
   private rainSrc: AudioBufferSourceNode | null = null
   private lastSwish = 0
-  private readonly BGM_VOL = 0.5
+  masterVol = 0.85
+  bgmVol = 0.65
+  sfxVol = 0.95
+  // Loudness trims so the default 80-90% sliders feel like a commercial casual game on a phone speaker.
+  private readonly MASTER_BOOST = 1.9
+  private readonly SFX_BOOST = 2.3
+  private readonly BGM_BOOST = 1.15
+  private unlockInstalled = false
+
+  constructor() {
+    if (typeof window === 'undefined') return
+    // iOS 17+: let Web Audio play even when the hardware silent switch is on.
+    try { const as = (navigator as any).audioSession; if (as) as.type = 'playback' } catch { /* unsupported */ }
+    this.installUnlock()
+  }
+
+  /** Global gesture listeners: synchronously create/resume the context and play a 1-sample silent buffer (iOS). */
+  private installUnlock() {
+    if (this.unlockInstalled) return
+    this.unlockInstalled = true
+    const evs = ['pointerdown', 'touchend', 'click'] as const
+    const handler = () => {
+      this.unlock()
+      this.kick()
+      if (this.ctx && this.ctx.state === 'running') evs.forEach((e) => window.removeEventListener(e, handler, true))
+    }
+    evs.forEach((e) => window.addEventListener(e, handler, { capture: true, passive: true }))
+    // Re-check after returning from background / lock screen / phone call.
+    const recheck = () => { if (!document.hidden) { this.kick(); if (this.ctx) this.resumeIfNeeded() } }
+    document.addEventListener('visibilitychange', recheck)
+    window.addEventListener('pageshow', recheck)
+    window.addEventListener('focus', recheck)
+    window.setInterval(() => this.resumeIfNeeded(), 2000)
+  }
+  private resumeIfNeeded() {
+    const c = this.ctx; if (!c || document.hidden) return
+    const st = c.state as string
+    if (st === 'suspended' || st === 'interrupted') void c.resume().catch(() => { /* needs gesture */ })
+  }
+  /** Tiny silent buffer: forces iOS to actually open the audio output. */
+  private kick() {
+    const c = this.ctx; if (!c) return
+    try {
+      const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050)
+      src.connect(c.destination); src.start(0)
+    } catch { /* ignore */ }
+  }
 
   /** Must be called from a user gesture (first tap). */
   unlock() {
@@ -67,9 +113,9 @@ class SoundEngine {
       const c = this.ctx
       // master: soft limiter so stacked sounds never get harsh
       const comp = c.createDynamicsCompressor()
-      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.2
+      comp.threshold.value = -16; comp.knee.value = 24; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.22
       comp.connect(c.destination)
-      this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(comp)
+      this.master = c.createGain(); this.master.gain.value = this.masterVol * this.MASTER_BOOST; this.master.connect(comp)
       // small, warm room reverb shared by the buses
       const rev = c.createConvolver(); rev.buffer = this.impulse(c, 1.3)
       const revOut = c.createGain(); revOut.gain.value = 0.9; rev.connect(revOut); revOut.connect(this.master)
@@ -80,19 +126,19 @@ class SoundEngine {
         const s = c.createGain(); s.gain.value = send; g.connect(s); s.connect(rev)
         return g
       }
-      this.sfxGain = bus(1, 6800, 0.14)
-      this.bgmGain = bus(this.BGM_VOL, 3600, 0.26)
+      this.sfxGain = bus(this.sfxVol * this.SFX_BOOST, 7500, 0.14)
+      this.bgmGain = bus(this.bgmVol * this.BGM_BOOST, 3800, 0.26)
       this.ambGain = bus(0.7, 5000, 0.2)
       const len = c.sampleRate * 2
       this.noiseBuf = c.createBuffer(1, len, c.sampleRate)
       const d = this.noiseBuf.getChannelData(0)
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
-      document.addEventListener('visibilitychange', () => {
-        if (!this.ctx) return
-        if (document.hidden) this.ctx.suspend(); else this.ctx.resume()
-      })
+      c.addEventListener('statechange', () => this.resumeIfNeeded())
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    // synchronous resume inside the gesture (also handles Safari's 'interrupted')
+    const st = this.ctx.state as string
+    if (st === 'suspended' || st === 'interrupted') void this.ctx.resume().catch(() => { /* retry on next gesture */ })
+    this.kick()
     this.syncBgm()
     this.syncAmbience()
   }
@@ -106,15 +152,41 @@ class SoundEngine {
     return b
   }
 
-  setSettings(s: { bgm: boolean; sfx: boolean; haptics: boolean }) {
+  setSettings(s: { bgm: boolean; sfx: boolean; haptics: boolean; masterVolume?: number; bgmVolume?: number; sfxVolume?: number }) {
     this.sfxOn = s.sfx; this.bgmOn = s.bgm; this.hapticsOn = s.haptics
+    this.setVolumes({ master: s.masterVolume, bgm: s.bgmVolume, sfx: s.sfxVolume })
     this.syncBgm()
+  }
+
+  setVolumes(v: { master?: number; bgm?: number; sfx?: number }) {
+    const cl = (x: number) => Math.min(1, Math.max(0, x))
+    if (v.master != null) this.masterVol = cl(v.master)
+    if (v.bgm != null) this.bgmVol = cl(v.bgm)
+    if (v.sfx != null) this.sfxVol = cl(v.sfx)
+    const c = this.ctx; if (!c) return
+    const t = c.currentTime
+    this.master.gain.setTargetAtTime(this.masterVol * this.MASTER_BOOST, t, 0.02)
+    this.sfxGain.gain.setTargetAtTime(this.sfxVol * this.SFX_BOOST, t, 0.02)
+    this.bgmGain.gain.setTargetAtTime(this.bgmTarget(), t, 0.05)
+  }
+  private bgmTarget() { return this.bgmVol * this.BGM_BOOST * (this.ducked ? 0.3 : 1) }
+
+  private lastPreview = 0
+  /** Short marimba blip while dragging a volume slider (pitch follows the level). */
+  preview(level = 0.5) {
+    const c = this.ctx; if (!c || c.state !== 'running' || this.masterVol <= 0) return
+    const now = performance.now(); if (now - this.lastPreview < 110) return
+    this.lastPreview = now
+    const f = mtof(72 + Math.round(level * 12))
+    const keep = this.sfxOn; this.sfxOn = true
+    this.mallet(f, 0.3, 0.3, 0, 'marimba')
+    this.sfxOn = keep
   }
 
   /** Lower BGM to 30% during modals / ads */
   duck(on: boolean) {
     this.ducked = on
-    if (this.ctx) this.bgmGain.gain.setTargetAtTime(on ? this.BGM_VOL * 0.3 : this.BGM_VOL, this.ctx.currentTime, 0.15)
+    if (this.ctx) this.bgmGain.gain.setTargetAtTime(this.bgmTarget(), this.ctx.currentTime, 0.15)
   }
 
   vibrate(pattern: number | number[]) {

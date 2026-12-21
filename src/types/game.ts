@@ -58,7 +58,7 @@ export interface EngineProps<S> {
   onState?: (snap: unknown) => void
 }
 
-export interface Settings { bgm: boolean; sfx: boolean; haptics: boolean; dark: boolean; speed: boolean }
+export interface Settings { bgm: boolean; sfx: boolean; haptics: boolean; dark: boolean; speed: boolean; masterVolume: number; bgmVolume: number; sfxVolume: number }
 
 export interface SaveData {
   v: 1

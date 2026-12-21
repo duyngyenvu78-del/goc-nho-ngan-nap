@@ -11,7 +11,7 @@ export function defaultSave(): SaveData {
     equipped: { desk: 'desk_oak', tool: 'tool_sponge', asmr: 'asmr_none' },
     stickyNotes: { date: todayStr(), prog: [0, 0, 0], claimed: [false, false, false] },
     parcelDate: '', mystery: 0,
-    settings: { bgm: true, sfx: true, haptics: true, dark: false, speed: false },
+    settings: { bgm: true, sfx: true, haptics: true, dark: false, speed: false, masterVolume: 0.85, bgmVolume: 0.65, sfxVolume: 0.95 },
     removeAds: false,
     tutorial: { drag: false, rotate: false, clean: false },
   }

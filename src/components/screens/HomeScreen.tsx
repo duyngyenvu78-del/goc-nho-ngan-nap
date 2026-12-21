@@ -1,7 +1,7 @@
 import { BackgroundScene } from '../BackgroundScene'
 import { CoinSvg, StarJar } from '../Icons'
 import { ItemSprite } from '../ItemSprite'
-import { ResumeBadge, RoundBtn } from '../ui'
+import { ResumeBadge, RoundBtn, VolumeButton } from '../ui'
 import { useDrafts } from '../../services/drafts'
 import { LEVELS, MAX_STARS, chapterOf } from '../../data/levels'
 import { QUESTS } from '../../data/quests'
@@ -13,11 +13,10 @@ export type HomeModal = 'album' | 'notes' | 'decor' | 'parcel' | 'settings'
 interface Props { onPlay: () => void; onOpen: (m: HomeModal) => void }
 
 export function HomeScreen({ onPlay, onOpen }: Props) {
-  const { save, update } = useSave()
+  const { save } = useSave()
   const drafts = useDrafts()
   const cur = LEVELS[Math.min(save.current, LEVELS.length) - 1]
   const returning = save.played
-  const muted = !save.settings.bgm && !save.settings.sfx
   const notesDot = QUESTS.some((q, i) => save.stickyNotes.prog[i] >= q.target && !save.stickyNotes.claimed[i])
   const parcelDot = save.parcelDate !== todayStr()
 
@@ -36,7 +35,7 @@ export function HomeScreen({ onPlay, onOpen }: Props) {
           </div>
         </div>
         <div className="flex gap-2">
-          <RoundBtn icon={muted ? 'mute' : 'sound'} onClick={() => update((s) => ({ ...s, settings: { ...s.settings, bgm: muted, sfx: muted } }))} />
+          <VolumeButton />
           <RoundBtn icon="gear" onClick={() => onOpen('settings')} />
         </div>
       </div>
