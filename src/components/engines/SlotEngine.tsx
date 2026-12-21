@@ -91,7 +91,7 @@ export const SlotEngine = forwardRef<EngineHandle, EngineProps<SlotStage>>(funct
           // placed[] is indexed by item -> slot
           sound.ui('snap', MAT[items[i].k] ?? 'wood'); sound.vibrate(20); onAction('move')
         } else {
-          setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.material('soft'); sound.resetCombo()
+          setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.ui('wrong'); sound.resetCombo()
         }
       },
     })

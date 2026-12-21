@@ -30,7 +30,7 @@ export function DecorCorner({ onClose }: { onClose: () => void }) {
     sound.ui('click_rotate')
   }
   const buy = (d: DecorItem) => {
-    if (save.coins < d.price) { setTip(true); setTimeout(() => setTip(false), 900); sound.material('soft'); return }
+    if (save.coins < d.price) { setTip(true); setTimeout(() => setTip(false), 900); sound.ui('wrong'); return }
     update((s) => ({ ...s, coins: s.coins - d.price, unlockedDecor: [...s.unlockedDecor, d.id], equipped: { ...s.equipped, [d.kind]: d.id } }))
     if (d.kind === 'asmr') sound.setAmbience(d.asmrId ?? null)
     sound.ui('snap', 'glass')

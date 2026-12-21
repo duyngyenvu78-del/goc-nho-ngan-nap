@@ -111,7 +111,7 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
         sound.ui('click_rotate'); sound.vibrate(10); return
       }
     }
-    setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.material('soft')
+    setShakeI(i); setTimeout(() => setShakeI(null), 320); sound.ui('wrong')
   }
 
   const onDown = (i: number, e: React.PointerEvent) => {
@@ -146,7 +146,7 @@ export const GridEngine = forwardRef<EngineHandle, EngineProps<GridStage>>(funct
         } else {
           // dropped out of bounds / overlapping: spring back to the previous cell, or to the tray
           setSpring(i); setTimeout(() => setSpring((v) => (v === i ? null : v)), 520)
-          sound.material('soft'); sound.vibrate(8)
+          sound.ui('wrong'); sound.vibrate(8)
         }
       },
     })

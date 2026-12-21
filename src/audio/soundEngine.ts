@@ -1,16 +1,41 @@
-/* Procedural ASMR audio built with the Web Audio API – zero external assets, fully offline. */
+/*
+ * Cheerful, cozy, kid-friendly audio — 100% procedural Web Audio (zero external assets, works offline).
+ * Mallet instruments (marimba / xylophone / kalimba / glockenspiel) are built from sine partials with
+ * short ADSR envelopes, and every bus is low-passed + lightly reverbed so it stays warm on phone speakers.
+ */
 export type Material = 'wood' | 'glass' | 'metal' | 'soft' | 'clean'
-export type UISound = 'pop_up' | 'click_rotate' | 'snap' | 'tape_slice' | 'pen_scratch' | 'win_chime'
+export type UISound = 'pop_up' | 'click_rotate' | 'snap' | 'wrong' | 'tape_slice' | 'pen_scratch' | 'win_chime'
 
-const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98]
-const CHORDS = [
-  [174.61, 220, 261.63, 329.63], // Fmaj7
-  [164.81, 196, 246.94, 293.66], // Em7
-  [146.83, 174.61, 220, 261.63], // Dm7
-  [130.81, 164.81, 196, 246.94], // Cmaj7
+const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
+/** C major scale climbed by consecutive snap combos (C5 … E6). */
+const SCALE = [72, 74, 76, 77, 79, 81, 83, 84, 86, 88].map(mtof)
+const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+const rv = () => rnd(0.96, 1.05) // pitch variation
+const vv = () => rnd(0.96, 1.05) // volume variation
+
+type Kind = 'marimba' | 'xylo' | 'kalimba' | 'glock'
+/** [frequency ratio, relative gain, decay fraction of the note length] */
+const PARTIALS: Record<Kind, [number, number, number][]> = {
+  marimba: [[1, 1, 1], [4, 0.26, 0.3]],
+  xylo: [[1, 1, 1], [3, 0.34, 0.4], [6, 0.1, 0.18]],
+  kalimba: [[1, 1, 1], [5, 0.16, 0.25]],
+  glock: [[1, 1, 1], [2, 0.32, 0.55], [3, 0.2, 0.4], [4.2, 0.1, 0.22]],
+}
+
+// 96 BPM, 8-bar loop in C major (bars 1-4) then F major (5-8). null = rest; 8 eighth-notes per bar.
+const BPM = 96
+const BEAT = 60 / BPM
+const MELODY: (number | null)[][] = [
+  [76, null, 79, null, 81, 79, null, 76], // C
+  [81, null, 79, 76, null, 74, 76, null], // Am
+  [74, null, 76, null, 79, null, 76, 74], // F
+  [76, 74, null, 72, 74, null, 79, null], // G
+  [81, null, 84, null, 81, 79, null, 77], // F
+  [79, null, 81, null, 77, null, 74, null], // Dm
+  [76, null, 79, null, 84, null, 81, 79], // C
+  [76, null, 74, 72, null, null, null, null], // C (breath before the loop)
 ]
-const rv = () => 0.94 + Math.random() * 0.12 // pitch variation
-const vv = () => 0.85 + Math.random() * 0.15 // volume variation
+const BASS: [number, number][] = [[48, 55], [45, 52], [53, 60], [55, 50], [53, 60], [50, 57], [48, 55], [48, 55]] // [root, fifth]
 
 class SoundEngine {
   private ctx: AudioContext | null = null
@@ -31,6 +56,7 @@ class SoundEngine {
   private ambience: string | null = null
   private rainSrc: AudioBufferSourceNode | null = null
   private lastSwish = 0
+  private readonly BGM_VOL = 0.5
 
   /** Must be called from a user gesture (first tap). */
   unlock() {
@@ -39,10 +65,24 @@ class SoundEngine {
       if (!AC) return
       this.ctx = new AC()
       const c = this.ctx
-      this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(c.destination)
-      this.sfxGain = c.createGain(); this.sfxGain.gain.value = 1; this.sfxGain.connect(this.master)
-      this.bgmGain = c.createGain(); this.bgmGain.gain.value = 0.5; this.bgmGain.connect(this.master)
-      this.ambGain = c.createGain(); this.ambGain.gain.value = 0.7; this.ambGain.connect(this.master)
+      // master: soft limiter so stacked sounds never get harsh
+      const comp = c.createDynamicsCompressor()
+      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.2
+      comp.connect(c.destination)
+      this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(comp)
+      // small, warm room reverb shared by the buses
+      const rev = c.createConvolver(); rev.buffer = this.impulse(c, 1.3)
+      const revOut = c.createGain(); revOut.gain.value = 0.9; rev.connect(revOut); revOut.connect(this.master)
+      const bus = (vol: number, lp: number, send: number) => {
+        const g = c.createGain(); g.gain.value = vol
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.5
+        g.connect(f); f.connect(this.master)
+        const s = c.createGain(); s.gain.value = send; g.connect(s); s.connect(rev)
+        return g
+      }
+      this.sfxGain = bus(1, 6800, 0.14)
+      this.bgmGain = bus(this.BGM_VOL, 3600, 0.26)
+      this.ambGain = bus(0.7, 5000, 0.2)
       const len = c.sampleRate * 2
       this.noiseBuf = c.createBuffer(1, len, c.sampleRate)
       const d = this.noiseBuf.getChannelData(0)
@@ -57,6 +97,15 @@ class SoundEngine {
     this.syncAmbience()
   }
 
+  private impulse(c: AudioContext, secs: number) {
+    const n = Math.floor(c.sampleRate * secs), b = c.createBuffer(2, n, c.sampleRate)
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch); let lp = 0
+      for (let i = 0; i < n; i++) { lp += (Math.random() * 2 - 1 - lp) * 0.35; d[i] = lp * Math.pow(1 - i / n, 2.6) }
+    }
+    return b
+  }
+
   setSettings(s: { bgm: boolean; sfx: boolean; haptics: boolean }) {
     this.sfxOn = s.sfx; this.bgmOn = s.bgm; this.hapticsOn = s.haptics
     this.syncBgm()
@@ -65,7 +114,7 @@ class SoundEngine {
   /** Lower BGM to 30% during modals / ads */
   duck(on: boolean) {
     this.ducked = on
-    if (this.ctx) this.bgmGain.gain.setTargetAtTime(on ? 0.5 * 0.3 : 0.5, this.ctx.currentTime, 0.15)
+    if (this.ctx) this.bgmGain.gain.setTargetAtTime(on ? this.BGM_VOL * 0.3 : this.BGM_VOL, this.ctx.currentTime, 0.15)
   }
 
   vibrate(pattern: number | number[]) {
@@ -75,19 +124,34 @@ class SoundEngine {
   }
 
   // ---------- primitives ----------
-  private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number, dest?: AudioNode) {
-    const c = this.ctx!; const t = c.currentTime + when
+  /** One oscillator with an attack/decay envelope (optionally gliding). */
+  private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number, dest?: AudioNode, attack = 0.008) {
+    const c = this.ctx!; const t = Math.max(c.currentTime, c.currentTime + when)
     const o = c.createOscillator(); const g = c.createGain()
     o.type = type; o.frequency.setValueAtTime(freq, t)
     if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur)
     g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.008)
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + attack)
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
     o.connect(g); g.connect(dest ?? this.sfxGain)
     o.start(t); o.stop(t + dur + 0.05)
   }
+  /** Struck-bar instrument: sine partials with a soft attack and a naturally ringing decay. */
+  private mallet(freq: number, dur: number, vol: number, when = 0, kind: Kind = 'marimba', dest?: AudioNode) {
+    const c = this.ctx!; const t = Math.max(c.currentTime, c.currentTime + when)
+    for (const [ratio, gain, frac] of PARTIALS[kind]) {
+      const f = freq * ratio; if (f > 9000) continue
+      const o = c.createOscillator(); const g = c.createGain(); const d = dur * frac
+      o.type = 'sine'; o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * gain), t + 0.004)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d)
+      o.connect(g); g.connect(dest ?? this.sfxGain)
+      o.start(t); o.stop(t + d + 0.05)
+    }
+  }
   private noise(dur: number, ftype: BiquadFilterType, f: number, q: number, vol: number, when = 0, sweepTo?: number, dest?: AudioNode) {
-    const c = this.ctx!; const t = c.currentTime + when
+    const c = this.ctx!; const t = Math.max(c.currentTime, c.currentTime + when)
     const s = c.createBufferSource(); s.buffer = this.noiseBuf
     s.playbackRate.value = 0.8 + Math.random() * 0.4
     const flt = c.createBiquadFilter(); flt.type = ftype; flt.Q.value = q
@@ -102,32 +166,34 @@ class SoundEngine {
   }
   private ok() { return this.ctx && this.sfxOn && this.ctx.state === 'running' }
 
-  // ---------- materials ----------
+  // ---------- materials (tactile thuds, kept round and friendly) ----------
   material(m: Material) {
     if (!this.ok()) return
     const p = rv(), v = vv()
     switch (m) {
-      case 'wood':
-        this.tone(190 * p, 0.14, 'sine', 0.55 * v, 0, 90 * p)
-        this.noise(0.05, 'bandpass', 900 * p, 1.2, 0.25 * v)
+      case 'wood': // woodblock "tok"
+        this.tone(520 * p, 0.09, 'sine', 0.42 * v, 0, 300 * p, undefined, 0.003)
+        this.noise(0.03, 'bandpass', 1500 * p, 1.5, 0.12 * v)
         break
-      case 'glass':
-        this.tone(1850 * p, 0.38, 'sine', 0.2 * v)
-        this.tone(2790 * p, 0.26, 'sine', 0.1 * v)
-        this.noise(0.03, 'highpass', 6000, 1, 0.08 * v)
+      case 'glass': // tiny glass "ting"
+        this.tone(1760 * p, 0.35, 'sine', 0.16 * v)
+        this.tone(2637 * p, 0.2, 'sine', 0.07 * v)
         break
-      case 'metal':
-        this.tone(880 * p, 0.32, 'triangle', 0.14 * v)
-        this.tone(1325 * p, 0.22, 'square', 0.04 * v)
-        this.noise(0.04, 'highpass', 4000, 1, 0.07 * v)
+      case 'metal': // soft triangle "tink"
+        this.tone(988 * p, 0.28, 'triangle', 0.14 * v)
+        this.tone(1480 * p, 0.16, 'sine', 0.06 * v)
         break
-      case 'soft':
-        this.noise(0.1, 'lowpass', 520 * p, 0.8, 0.4 * v)
-        this.tone(110 * p, 0.09, 'sine', 0.22 * v)
+      case 'soft': // pillowy thump
+        this.noise(0.08, 'lowpass', 600 * p, 0.7, 0.26 * v)
+        this.tone(170 * p, 0.1, 'sine', 0.28 * v, 0, 110 * p)
         break
-      case 'clean':
-        this.noise(0.2, 'bandpass', 1800 * p, 1.4, 0.16 * v, 0, 5200)
+      case 'clean': { // bubbly squeaky-clean sparkle sweep
+        this.noise(0.18, 'bandpass', 2200 * p, 1.6, 0.07 * v, 0, 5600)
+        const b = rnd(1100, 2000) * p
+        this.tone(b, 0.07, 'sine', 0.07 * v, rnd(0, 0.05), b * 1.6)
+        this.tone(rnd(3200, 5200), 0.12, 'sine', 0.03 * v, rnd(0.04, 0.12))
         break
+      }
     }
   }
   /** throttled swish used while wiping */
@@ -143,39 +209,67 @@ class SoundEngine {
     if (!this.ok()) return
     const p = rv(), v = vv()
     switch (s) {
-      case 'pop_up': this.tone(420 * p, 0.12, 'sine', 0.25 * v, 0, 820 * p); break
-      case 'click_rotate':
-        this.tone(1400 * p, 0.04, 'square', 0.07 * v)
-        this.noise(0.04, 'bandpass', 2400, 2, 0.12 * v)
+      case 'pop_up': // cute upward bubble chirp
+        this.tone(480 * p, 0.1, 'sine', 0.26 * v, 0, 1050 * p, undefined, 0.004)
+        this.tone(1900 * p, 0.05, 'sine', 0.05 * v, 0.07)
         break
-      case 'snap': {
+      case 'click_rotate': // wooden click + tiny pitch hop
+        this.tone(1250 * p, 0.05, 'sine', 0.3 * v, 0, 800 * p, undefined, 0.002)
+        this.noise(0.025, 'bandpass', 2000, 2, 0.1 * v)
+        this.tone(1250 * p * 1.26, 0.06, 'sine', 0.2 * v, 0.055, 900 * p, undefined, 0.002)
+        break
+      case 'snap': { // happy marimba chime climbing the major scale on combos
         const now = performance.now()
-        this.combo = now - this.lastSnap < 2400 ? Math.min(this.combo + 1, PENTA.length - 1) : 0
+        this.combo = now - this.lastSnap < 2400 ? Math.min(this.combo + 1, SCALE.length - 1) : 0
         this.lastSnap = now
-        this.material(mat)
-        const f = PENTA[this.combo]
-        this.tone(f, 0.55, 'sine', 0.22 * v, 0.02)
-        this.tone(f * 4.01, 0.12, 'sine', 0.05 * v, 0.02) // kalimba tine
+        this.tone(190, 0.08, 'sine', 0.2 * v, 0, 120, undefined, 0.003) // soft "tok" of the item landing
+        const f = SCALE[this.combo] * rnd(0.998, 1.002)
+        this.mallet(f, 0.7, 0.3 * v, 0.02, 'marimba')
+        this.mallet(f * 2, 0.35, 0.09 * v, 0.045, 'xylo') // sparkle overtone
+        if (this.combo >= 4) this.mallet(f * 4, 0.3, 0.04 * v, 0.07, 'glock')
         break
       }
-      case 'tape_slice':
-        this.noise(0.45, 'highpass', 1200, 0.7, 0.28 * v, 0, 4800)
-        this.noise(0.4, 'bandpass', 3200, 5, 0.07 * v)
+      case 'wrong': { // friendly cartoon bloop / boing
+        const c = this.ctx!, t = c.currentTime
+        const o = c.createOscillator(), g = c.createGain()
+        o.type = 'sine'
+        o.frequency.setValueAtTime(430 * p, t)
+        o.frequency.exponentialRampToValueAtTime(250 * p, t + 0.09)
+        o.frequency.exponentialRampToValueAtTime(340 * p, t + 0.2)
+        g.gain.setValueAtTime(0.0001, t)
+        g.gain.exponentialRampToValueAtTime(0.26 * v, t + 0.012)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26)
+        o.connect(g); g.connect(this.sfxGain); o.start(t); o.stop(t + 0.3)
+        this.tone(860 * p, 0.08, 'sine', 0.05 * v, 0.01, 500 * p)
         break
-      case 'pen_scratch':
-        for (let i = 0; i < 5; i++) this.noise(0.07, 'bandpass', (2400 + (i % 2) * 900) * p, 3, 0.16 * v, i * 0.06)
+      }
+      case 'tape_slice': // fun rip + magic chime
+        this.noise(0.34, 'highpass', 1400, 0.7, 0.16 * v, 0, 4600)
+        this.noise(0.3, 'bandpass', 3000, 4, 0.04 * v)
+        ;[84, 88, 91, 96].forEach((m, i) => this.mallet(mtof(m), 0.7, 0.16 * v, 0.3 + i * 0.07, 'glock'))
         break
-      case 'win_chime':
-        ;[523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
-          this.tone(f, 0.7, 'sine', 0.2 * v, i * 0.09)
-          this.tone(f * 2, 0.4, 'triangle', 0.05 * v, i * 0.09)
-        })
+      case 'pen_scratch': // pencil ticks + ding
+        for (let i = 0; i < 3; i++) {
+          this.noise(0.035, 'bandpass', (3200 + (i % 2) * 800) * p, 3, 0.1 * v, i * 0.05)
+          this.tone((1500 + i * 120) * p, 0.03, 'sine', 0.06 * v, i * 0.05, undefined, undefined, 0.002)
+        }
+        this.mallet(mtof(88), 0.6, 0.2 * v, 0.2, 'glock')
         break
+      case 'win_chime': { // glockenspiel fanfare + sparkle/applause burst
+        const arp = [72, 76, 79, 84, 88, 91]
+        arp.forEach((m, i) => this.mallet(mtof(m), 0.9, 0.22 * v, i * 0.085, 'glock'))
+        const t0 = 0.62
+        ;[72, 79, 84, 88, 96].forEach((m) => this.mallet(mtof(m), 1.5, 0.15 * v, t0, 'glock'))
+        this.mallet(mtof(60), 1.0, 0.22 * v, t0, 'marimba')
+        for (let i = 0; i < 14; i++) this.tone(rnd(2600, 6200), rnd(0.1, 0.22), 'sine', rnd(0.02, 0.05) * v, t0 + 0.05 + i * 0.07 + rnd(0, 0.05))
+        for (let i = 0; i < 18; i++) this.noise(0.03, 'bandpass', rnd(1800, 4200), 1.2, rnd(0.03, 0.07) * v, t0 + rnd(0, 1.0))
+        break
+      }
     }
   }
   resetCombo() { this.combo = 0 }
 
-  // ---------- BGM (lo-fi loop) ----------
+  // ---------- BGM (cheerful marimba loop, 96 BPM) ----------
   private syncBgm() {
     if (!this.ctx) return
     if (this.bgmOn && this.bgmTimer == null) {
@@ -188,43 +282,36 @@ class SoundEngine {
   }
   private scheduleBgm() {
     const c = this.ctx; if (!c || c.state !== 'running') return
-    const beat = 0.8
-    while (this.nextBar < c.currentTime + 1.2) {
+    const out = this.bgmGain
+    const eighth = BEAT / 2
+    while (this.nextBar < c.currentTime + 1.4) {
+      if (this.nextBar < c.currentTime) this.nextBar = c.currentTime + 0.05
       const t0 = this.nextBar - c.currentTime
-      const chord = CHORDS[this.barIdx % CHORDS.length]
-      // warm pad with lowpass
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(this.bgmGain)
-      chord.forEach((f, i) => {
-        const o = c.createOscillator(); const g = c.createGain()
-        o.type = i % 2 ? 'sine' : 'triangle'; o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.004)
-        const t = c.currentTime + t0
-        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.5)
-        g.gain.linearRampToValueAtTime(0.0001, t + beat * 4 + 0.3)
-        o.connect(g); g.connect(lp); o.start(t); o.stop(t + beat * 4 + 0.4)
+      const bar = this.barIdx % MELODY.length
+      // marimba melody (+ occasional kalimba echo an octave up for sparkle)
+      MELODY[bar].forEach((m, i) => {
+        if (m == null) return
+        const w = t0 + i * eighth + rnd(0, 0.008)
+        this.mallet(mtof(m), 0.55, 0.15 * rnd(0.85, 1), w, 'marimba', out)
+        if (Math.random() < 0.28) this.mallet(mtof(m + 12), 0.5, 0.045, w + eighth * 0.75, 'kalimba', out)
       })
-      // soft kick & hat
-      for (let b = 0; b < 4; b++) {
-        if (b % 2 === 0) this.tone(120, 0.2, 'sine', 0.22, t0 + b * beat, 45, this.bgmGain)
-        else this.noise(0.05, 'highpass', 7000, 1, 0.025, t0 + b * beat + beat / 2, undefined, this.bgmGain)
-        this.noise(0.03, 'highpass', 8000, 1, 0.012, t0 + b * beat, undefined, this.bgmGain)
+      // gentle bass bounce (triangle, round)
+      const [root, fifth] = BASS[bar]
+      ;[[0, root, 0.16, 0.42], [3, fifth, 0.1, 0.25], [4, root, 0.14, 0.4], [7, fifth, 0.08, 0.22]].forEach(([step, m, vol, d]) =>
+        this.tone(mtof(m), d, 'triangle', vol, t0 + step * eighth, undefined, out, 0.01))
+      // woodblock on beats 2 & 4, shaker on every eighth (accented offbeats)
+      for (let b = 1; b < 4; b += 2) {
+        this.tone(1000, 0.04, 'sine', 0.05, t0 + b * BEAT, 700, out, 0.002)
+        this.noise(0.02, 'bandpass', 1900, 2, 0.025, t0 + b * BEAT, undefined, out)
       }
-      // sparse pentatonic melody
-      for (let b = 0; b < 8; b++) {
-        if (Math.random() < 0.38) {
-          const f = PENTA[Math.floor(Math.random() * 6)] / 2
-          this.tone(f, 0.9, 'sine', 0.05, t0 + b * beat / 2, undefined, this.bgmGain)
-        }
-      }
-      // vinyl hiss
-      this.noise(beat * 4, 'highpass', 5000, 0.5, 0.006, t0, undefined, this.bgmGain)
+      for (let i = 0; i < 8; i++) this.noise(0.04, 'highpass', 6500, 0.8, i % 2 ? 0.02 : 0.01, t0 + i * eighth, undefined, out)
       if (this.ambience === 'musicbox') {
         for (let b = 0; b < 4; b++) if (Math.random() < 0.7) {
-          const f = PENTA[3 + Math.floor(Math.random() * 6)]
-          this.tone(f, 1.4, 'sine', 0.06, t0 + b * beat + Math.random() * 0.2, undefined, this.ambGain)
-          this.tone(f * 3, 0.3, 'sine', 0.02, t0 + b * beat, undefined, this.ambGain)
+          const m = [84, 86, 88, 91, 93][Math.floor(Math.random() * 5)]
+          this.mallet(mtof(m), 1.2, 0.07, t0 + b * BEAT + rnd(0, 0.2), 'glock', this.ambGain)
         }
       }
-      this.nextBar += beat * 4; this.barIdx++
+      this.nextBar += BEAT * 4; this.barIdx++
     }
   }
 
@@ -232,10 +319,6 @@ class SoundEngine {
   setAmbience(id: string | null) {
     this.ambience = id && id !== 'none' ? id : null
     this.syncAmbience()
-    // music box needs scheduler running even if BGM is off
-    if (this.ambience === 'musicbox' && this.ctx && this.bgmTimer == null && this.sfxOn) {
-      // handled in scheduleBgm only when BGM on; fall back to a light gentle timer
-    }
   }
   private syncAmbience() {
     if (!this.ctx) return

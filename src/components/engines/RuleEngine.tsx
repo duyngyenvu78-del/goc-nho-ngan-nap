@@ -113,7 +113,7 @@ export const RuleEngine = forwardRef<EngineHandle, EngineProps<RuleStage>>(funct
         setDrag(null)
         if (!p.moved) return
         const to = nearest(p.dx, p.dy)
-        if (lockRef.current.has(to)) { setShakeI(it); setTimeout(() => setShakeI(null), 320); sound.material('soft'); sound.resetCombo() }
+        if (lockRef.current.has(to)) { setShakeI(it); setTimeout(() => setShakeI(null), 320); sound.ui('wrong'); sound.resetCombo() }
         else if (to !== from) { swap(from, to); sound.ui('snap', 'wood'); sound.vibrate(20); onAction('move') }
         else { sound.material('soft'); sound.resetCombo() }
       },
