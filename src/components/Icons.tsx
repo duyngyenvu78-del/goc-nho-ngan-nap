@@ -25,6 +25,9 @@ const P: Record<string, ReactNode> = {
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.2 5.2L7 7M17 17l1.8 1.8M18.8 5.2L17 7M7 17l-1.8 1.8" /></>,
   heart: <><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" /></>,
   puzzle: <><path d="M9 4h3a2 2 0 114 0h3v5a2 2 0 100 4v5h-5a2 2 0 10-4 0H5v-5a2 2 0 100-4V4z" transform="scale(.95) translate(.6 .6)" /></>,
+  skip: <><path d="M5 5l9 7-9 7z" fill="currentColor" /><path d="M18 5v14" /></>,
+  sparkle: <><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="currentColor" /><path d="M19 3v4M17 5h4" /></>,
+  gift: <><rect x="4" y="10" width="16" height="10" rx="2" /><rect x="3" y="7" width="18" height="4" rx="1.5" /><path d="M12 7v13" /><path d="M12 7C9 3 6 5 8 7M12 7c3-4 6-2 4 0" /></>,
   timer: <><circle cx="12" cy="13.5" r="7.5" /><path d="M12 9v5l3 2M9.5 2.5h5" /></>,
 }
 export function Icon({ n, size = 24, className, style }: { n: keyof typeof P | string; size?: number; className?: string; style?: React.CSSProperties }) {

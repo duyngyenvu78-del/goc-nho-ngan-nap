@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { LevelDef } from './types/game'
-import { LEVELS, MYSTERY_LEVEL, TOTAL_LEVELS } from './data/levels'
-import { DECOR } from './data/decor'
+import { LEVELS, MYSTERY_LEVEL, TOTAL_LEVELS, chapterOf } from './data/levels'
+import { DECOR, equippedOf } from './data/decor'
 import { SaveProvider, useSave } from './store'
 import { sound } from './audio/soundEngine'
 import { adService } from './services/adService'
@@ -27,7 +27,8 @@ function Inner() {
   const [victory, setVictory] = useState<Victory | null>(null)
 
   useEffect(() => { sound.setSettings(save.settings); adService.setRemoveAds(save.removeAds) }, [save.settings, save.removeAds])
-  useEffect(() => { sound.setAmbience(DECOR.find((d) => d.id === save.equipped.asmr)?.asmrId ?? null) }, [save.equipped.asmr])
+  const asmrId = equippedOf(save, 'asmr').asmrId ?? null
+  useEffect(() => { sound.setAmbience(asmrId) }, [asmrId])
   useEffect(() => {
     const unlock = () => { sound.unlock(); window.removeEventListener('pointerdown', unlock) }
     window.addEventListener('pointerdown', unlock); return () => window.removeEventListener('pointerdown', unlock)
@@ -55,6 +56,17 @@ function Inner() {
         q.prog[0] += 1; if (r.stars === 3) q.prog[1] += 1
       }
       ns.stickyNotes = q
+      // rewarded "try it" trials burn one level each (tools only on cleaning levels); an expired trial drops back to the free default
+      const isClean = level.tags.includes('CLEAN')
+      const trial = { ...s.trial }
+      for (const id of Object.keys(trial)) {
+        const d = DECOR.find((x) => x.id === id)
+        if (!d || trial[id] <= 0) continue
+        if (d.kind === 'tool' && (mystery || !isClean)) continue
+        if (d.kind === 'desk' && (mystery || chapterOf(level.id) !== 1)) continue
+        trial[id]--
+      }
+      ns.trial = trial
       return ns
     })
     setVictory({ ...r, level, mystery, after })

@@ -86,3 +86,9 @@ button { font-family: inherit; cursor: pointer; border: 0; background: none; col
 .vol-range::-moz-range-track { height: 12px; border-radius: 99px; background: linear-gradient(90deg, var(--c) var(--p), var(--slot) var(--p)); box-shadow: inset 0 2px 3px rgba(0,0,0,.15); }
 .vol-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -7px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 2px 5px rgba(0,0,0,.3); }
 .vol-range::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 2px 5px rgba(0,0,0,.3); }
+
+/* "Hiệu ứng xếp đúng" particles */
+@keyframes fxOut { 0% { transform: translate(0,0) scale(0) rotate(0); opacity: 1 } 25% { opacity: 1; transform: translate(calc(var(--dx) * .5), calc(var(--dy) * .5)) scale(1.15) rotate(calc(var(--r) * .4)) } 100% { transform: translate(var(--dx), var(--dy)) scale(.5) rotate(var(--r)); opacity: 0 } }
+@keyframes fxRise { 0% { transform: translate(0,0) scale(.2); opacity: 0 } 15% { opacity: .95 } 60% { transform: translate(calc(var(--dx) * .6), calc(var(--dy) * .6)) scale(1) } 100% { transform: translate(var(--dx), var(--dy)) scale(1.15); opacity: 0 } }
+@keyframes fxFall { 0% { transform: translate(0,-8px) scale(.4) rotate(0); opacity: 0 } 15% { opacity: 1 } 100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--r)); opacity: 0 } }
+@keyframes giftShake { 0%,100% { transform: rotate(0) } 20% { transform: rotate(-12deg) scale(1.05) } 40% { transform: rotate(10deg) scale(1.1) } 60% { transform: rotate(-8deg) scale(1.1) } 80% { transform: rotate(6deg) } }

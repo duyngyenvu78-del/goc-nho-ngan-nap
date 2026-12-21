@@ -69,11 +69,17 @@ export interface SaveData {
   coins: number
   hints: number
   unlockedDecor: string[]
-  equipped: { desk: string; tool: string; asmr: string }
+  equipped: { desk: string; tool: string; asmr: string; fx: string }
   stickyNotes: { date: string; prog: [number, number, number]; claimed: [boolean, boolean, boolean] }
   parcelDate: string
   mystery: number
   settings: Settings
   removeAds: boolean
+  /** rewarded ads watched toward a permanent unlock, per item id */
+  adProg: Record<string, number>
+  /** rewarded "try it" trials: item id -> levels left */
+  trial: Record<string, number>
+  /** Quà Bí Mật uses today */
+  gift: { date: string; used: number }
   tutorial: { drag: boolean; rotate: boolean; clean: boolean }
 }

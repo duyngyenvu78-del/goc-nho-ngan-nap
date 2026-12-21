@@ -3,6 +3,7 @@
  * Mallet instruments (marimba / xylophone / kalimba / glockenspiel) are built from sine partials with
  * short ADSR envelopes, and every bus is low-passed + lightly reverbed so it stays warm on phone speakers.
  */
+import { snapFx } from '../services/fx'
 export type Material = 'wood' | 'glass' | 'metal' | 'soft' | 'clean'
 export type UISound = 'pop_up' | 'click_rotate' | 'snap' | 'wrong' | 'tape_slice' | 'pen_scratch' | 'win_chime'
 
@@ -54,7 +55,7 @@ class SoundEngine {
   private nextBar = 0
   private barIdx = 0
   private ambience: string | null = null
-  private rainSrc: AudioBufferSourceNode | null = null
+  private ambStop: (() => void)[] = []
   private lastSwish = 0
   masterVol = 0.85
   bgmVol = 0.65
@@ -278,6 +279,7 @@ class SoundEngine {
 
   // ---------- UI ----------
   ui(s: UISound, mat: Material = 'wood') {
+    if (s === 'snap') snapFx.emit() // drives the equipped "Hiệu ứng xếp đúng" burst, even when muted
     if (!this.ok()) return
     const p = rv(), v = vv()
     switch (s) {
@@ -394,14 +396,40 @@ class SoundEngine {
   }
   private syncAmbience() {
     if (!this.ctx) return
-    if (this.rainSrc) { try { this.rainSrc.stop() } catch { /* */ } this.rainSrc = null }
-    if (this.ambience === 'rain') {
-      const c = this.ctx
+    this.ambStop.forEach((f) => { try { f() } catch { /* */ } }); this.ambStop = []
+    const c = this.ctx, a = this.ambience
+    /** looping filtered noise bed → ambience bus; returns its gain so it can be modulated */
+    const bed = (type: BiquadFilterType, freq: number, q: number, vol: number) => {
       const s = c.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true
-      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.4
-      const g = c.createGain(); g.gain.value = 0.07
+      const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q
+      const g = c.createGain(); g.gain.value = vol
       s.connect(f); f.connect(g); g.connect(this.ambGain); s.start()
-      this.rainSrc = s
+      this.ambStop.push(() => s.stop())
+      return g
+    }
+    const every = (ms: number, fn: () => void) => { const id = window.setInterval(fn, ms); this.ambStop.push(() => clearInterval(id)) }
+    if (a === 'rain') bed('bandpass', 1400, 0.4, 0.07)
+    else if (a === 'ocean') { // slow swelling waves
+      const g = bed('lowpass', 520, 0.5, 0.06)
+      const lfo = c.createOscillator(); lfo.frequency.value = 0.12
+      const d = c.createGain(); d.gain.value = 0.05
+      lfo.connect(d); d.connect(g.gain); lfo.start(); this.ambStop.push(() => lfo.stop())
+      bed('highpass', 3800, 0.3, 0.008)
+    } else if (a === 'forest') { // leaf rustle + soft bird chirps
+      bed('bandpass', 2600, 0.5, 0.012)
+      every(2200, () => {
+        if (Math.random() > 0.65) return
+        const f = rnd(2300, 3400), n = 2 + Math.floor(Math.random() * 3)
+        for (let i = 0; i < n; i++) this.tone(f * rnd(0.95, 1.1), 0.08, 'sine', 0.05, i * 0.11, f * 1.35, this.ambGain, 0.005)
+      })
+    } else if (a === 'tea') { // warm room murmur + faint cup clinks
+      bed('lowpass', 360, 0.6, 0.05)
+      every(3600, () => {
+        if (Math.random() > 0.55) return
+        const f = rnd(2300, 2900)
+        this.tone(f, 0.28, 'sine', 0.035, 0, undefined, this.ambGain, 0.002)
+        this.tone(f * 1.5, 0.18, 'sine', 0.018, 0.02, undefined, this.ambGain, 0.002)
+      })
     }
   }
 }

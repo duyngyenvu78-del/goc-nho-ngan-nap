@@ -10,7 +10,9 @@ import { CleanEngine } from '../engines/CleanEngine'
 import { FinishEngine } from '../engines/FinishEngine'
 import { generateGrid } from '../engines/gridGen'
 import { chapterOf } from '../../data/levels'
-import { toolSprite } from '../../data/decor'
+import { equippedOf, toolSprite } from '../../data/decor'
+import { FxBurst } from '../FxBurst'
+import { snapFx } from '../../services/fx'
 import { useSave } from '../../store'
 import { sound } from '../../audio/soundEngine'
 import { adService } from '../../services/adService'
@@ -20,6 +22,16 @@ export interface WinResult { stars: number; coins: number; speedBonus: boolean; 
 interface Props { level: LevelDef; mystery?: boolean; onExit: () => void; onWin: (r: WinResult) => void }
 
 const stageTotal = (s: Stage) => s.type === 'SLOT' ? s.items.length : s.type === 'GRID' ? generateGrid(s).length : s.type === 'RULE' ? s.items.length : s.type === 'CLEAN' ? (s.mode === 'wipe' ? 4 : s.n ?? 6) : 1
+
+/** Round button + a short Vietnamese caption (and tooltip) so kids know what it does. */
+function Labeled({ text, tip, strong, children }: { text: string; tip: string; strong?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-0.5" title={tip}>
+      {children}
+      <span className="font-black leading-none rounded-full px-1.5 py-[3px]" style={{ fontSize: strong ? 11.5 : 10.5, color: strong ? '#8A6A1E' : 'var(--ink)', background: strong ? '#FFF1C7' : 'transparent' }}>{text}</span>
+    </div>
+  )
+}
 
 export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   const { save, update } = useSave()
@@ -102,6 +114,21 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   }, [update])
 
   const stage = level.stages[stageIdx]
+  /** Ends the level: a normal win, or `skipped` (via rewarded ad) which always counts as 1 star. */
+  const finishLevel = useCallback((skipped: boolean) => {
+    finalRef.current = true; clearDraft(level.id)
+    finishedAt.current = elapsedMs(); setLockedUI(true); setCelebrate(true)
+    sound.ui('win_chime'); sound.vibrate([25, 50, 40])
+    setTimeout(() => {
+      const st = stats.current
+      const pen = st.hints + Math.floor((st.undo + st.reset) / 3)
+      const stars = skipped ? 1 : Math.max(1, Math.min(3, 3 - pen))
+      const secs = finishedAt.current / 1000
+      const speedBonus = !skipped && speed && secs <= limit
+      const base = mystery ? 60 : 20 + stars * 10 + Math.ceil(level.id / 3) * 2
+      onWin({ stars, coins: speedBonus ? base * 2 : base, speedBonus, usedRewarded: st.rewarded })
+    }, 950)
+  }, [level, speed, limit, mystery, onWin]) // eslint-disable-line react-hooks/exhaustive-deps
   const onDone = useCallback(() => {
     if (!aliveRef.current || finalRef.current) return // left the level meanwhile: the draft keeps the finished state
     if (stageIdx < level.stages.length - 1) {
@@ -111,21 +138,8 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
         stageIdxRef.current = stageIdx + 1; engineSnap.current = null; initialRef.current = undefined; dirtyRef.current = true; persist()
         setStageIdx((i) => i + 1); setDone(0); setLockedUI(false)
       }, 650)
-    } else {
-      finalRef.current = true; clearDraft(level.id)
-      finishedAt.current = elapsedMs(); setLockedUI(true); setCelebrate(true)
-      sound.ui('win_chime'); sound.vibrate([25, 50, 40])
-      setTimeout(() => {
-        const st = stats.current
-        const pen = st.hints + Math.floor((st.undo + st.reset) / 3)
-        const stars = Math.max(1, Math.min(3, 3 - pen))
-        const secs = finishedAt.current / 1000
-        const speedBonus = speed && secs <= limit
-        const base = mystery ? 60 : 20 + stars * 10 + Math.ceil(level.id / 3) * 2
-        onWin({ stars, coins: speedBonus ? base * 2 : base, speedBonus, usedRewarded: st.rewarded })
-      }, 950)
-    }
-  }, [stageIdx, level, speed, limit, mystery, onWin, persist])
+    } else finishLevel(false)
+  }, [stageIdx, level, finishLevel, persist])
 
   const hint = async () => {
     if (busy || lockedUI) return
@@ -136,6 +150,15 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
     else if (adService.canShowRewarded()) { ok = await adService.showRewarded(); if (ok) stats.current.rewarded = true }
     setBusy(false)
     if (ok) { stats.current.hints++; engineRef.current?.hint() }
+  }
+  const skip = async () => {
+    if (busy || lockedUI || finalRef.current) return
+    setBusy(true)
+    let ok = false
+    if (save.removeAds) ok = true
+    else if (adService.canShowRewarded()) { ok = await adService.showRewarded(); if (ok) stats.current.rewarded = true }
+    setBusy(false)
+    if (ok && aliveRef.current && !finalRef.current) finishLevel(true)
   }
   const hasProgress = () => dirtyRef.current || stageIdx > 0 || done > 0
   const doReset = () => {
@@ -148,7 +171,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   const offline = !adService.canShowRewarded() && save.hints === 0
 
   const tutorial = { drag: save.tutorial.drag || level.id !== 1 || !!mystery, rotate: save.tutorial.rotate, clean: save.tutorial.clean }
-  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(save.equipped.tool), locked: lockedUI || confirmReset, initial: initialRef.current, onState: onEngineState }
+  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset, initial: initialRef.current, onState: onEngineState }
   const key = `${level.id}-${stageIdx}-${nonce}`
   let engine = null
   if (stage.type === 'SLOT') engine = <SlotEngine key={key} ref={engineRef} stage={stage} {...common} />
@@ -159,11 +182,35 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
 
   const left = Math.max(0, limit - time)
   const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0')
+  // "Hiệu ứng xếp đúng": burst of the equipped effect wherever the last piece snapped
+  const fxId = equippedOf(save, 'fx').fxId ?? 'star'
+  const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([])
+  const lastPtr = useRef({ x: 0, y: 0, t: 0, touch: false })
+  const fxState = useRef({ fxId, scale })
+  fxState.current = { fxId, scale }
+  useEffect(() => {
+    const rec = (e: PointerEvent) => { lastPtr.current = { x: e.clientX, y: e.clientY, t: performance.now(), touch: e.pointerType !== 'mouse' } }
+    window.addEventListener('pointermove', rec, true); window.addEventListener('pointerdown', rec, true); window.addEventListener('pointerup', rec, true)
+    let n = 0
+    const off = snapFx.on(() => {
+      if (!stageRef.current) return
+      const p = lastPtr.current
+      let x = 180, y = 280
+      if (performance.now() - p.t < 1200) {
+        const l = toLocal(p.x, p.y); const ly = l.y - (p.touch ? 40 / fxState.current.scale : 0)
+        if (l.x >= 0 && l.x <= 360 && ly >= 0 && ly <= 560) { x = l.x; y = ly }
+      }
+      const id = ++n
+      setBursts((b) => [...b.slice(-5), { id, x, y }])
+      setTimeout(() => { if (aliveRef.current) setBursts((b) => b.filter((q) => q.id !== id)) }, 1500)
+    })
+    return () => { off(); window.removeEventListener('pointermove', rec, true); window.removeEventListener('pointerdown', rec, true); window.removeEventListener('pointerup', rec, true) }
+  }, [toLocal])
   const burst = useMemo(() => Array.from({ length: 22 }, (_, i) => ({ x: 20 + ((i * 53) % 320), y: 60 + ((i * 97) % 420), dx: ((i % 5) - 2) * 26, dy: -40 - (i % 4) * 22, d: (i % 6) * 0.06 })), [])
 
   return (
     <div className="fixed inset-0 flex flex-col touch-none-all anim-fade" style={{ animation: 'zoomIn .45s ease-out both' }}>
-      <BackgroundScene chapter={mystery ? 3 : chapterOf(level.id)} surface={level.surface} desk={save.equipped.desk} />
+      <BackgroundScene chapter={mystery ? 3 : chapterOf(level.id)} surface={level.surface} desk={equippedOf(save, 'desk').id} />
       {/* top bar */}
       <div className="relative z-20 flex items-center gap-2 px-3 safe-top">
         <RoundBtn icon="home" onClick={onExit} size={44} />
@@ -183,6 +230,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
       <div ref={playRef} className="relative flex-1 min-h-0 z-10">
         <div ref={stageRef} className={celebrate ? 'celebrate' : ''} style={{ position: 'absolute', left: '50%', top: '50%', width: 360, height: 560, transform: `translate(-50%,-50%) scale(${scale})`, touchAction: 'none' }}>
           <div className="absolute inset-0 anim-fade" key={key + 'w'}>{engine}</div>
+          {bursts.map((b) => <FxBurst key={b.id} fx={fxId} x={b.x} y={b.y} />)}
           {celebrate && burst.map((b, i) => (
             <span key={i} className="absolute pointer-events-none z-50" style={{ left: b.x, top: b.y, ['--dx' as string]: `${b.dx}px`, ['--dy' as string]: `${b.dy}px`, animation: `starburst .9s ${b.d}s ease-out both` }}>
               <StarSvg size={20 + (i % 3) * 6} />
@@ -191,16 +239,24 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
         </div>
       </div>
       {/* toolbar */}
-      <div className="relative z-20 flex items-center justify-center gap-5 pt-1 safe-bottom">
-        <RoundBtn icon="undo" size={54} onClick={() => { onAction('undo'); engineRef.current?.undo() }} />
-        <RoundBtn icon="reset" size={54} onClick={() => { if (hasProgress()) setConfirmReset(true); else doReset() }} />
-        <RoundBtn size={62} dim={offline || busy} onClick={hint} className="breathe" label="hint">
-          <Icon n="bulb" size={30} style={{ color: '#E8A21A' }} />
-          <span className="absolute -top-1 -right-1 grid place-items-center rounded-full text-white font-black"
-            style={{ minWidth: 22, height: 22, fontSize: 11, background: save.hints > 0 || save.removeAds ? 'var(--avocado)' : 'var(--peach)', border: '2px solid var(--card)' }}>
-            {save.hints > 0 ? save.hints : save.removeAds ? '∞' : <Icon n="ad" size={14} style={{ color: '#fff' }} />}
-          </span>
-        </RoundBtn>
+      <div className="relative z-20 flex items-start justify-center gap-4 pt-1 safe-bottom">
+        <Labeled text="Lùi bước" tip="Hoàn tác nước vừa đi"><RoundBtn icon="undo" size={50} onClick={() => { onAction('undo'); engineRef.current?.undo() }} /></Labeled>
+        <Labeled text="Chơi lại" tip="Xếp lại từ đầu"><RoundBtn icon="reset" size={50} onClick={() => { if (hasProgress()) setConfirmReset(true); else doReset() }} /></Labeled>
+        <Labeled text="Gợi ý" tip="Đèn gợi ý: chỉ chỗ đặt đúng" strong>
+          <RoundBtn size={60} dim={offline || busy} onClick={hint} className="breathe" label="Gợi ý">
+            <Icon n="bulb" size={30} style={{ color: '#E8A21A' }} />
+            <span className="absolute -top-1 -right-1 grid place-items-center rounded-full text-white font-black"
+              style={{ minWidth: 22, height: 22, fontSize: 11, background: save.hints > 0 || save.removeAds ? 'var(--avocado)' : 'var(--peach)', border: '2px solid var(--card)' }}>
+              {save.hints > 0 ? save.hints : save.removeAds ? '∞' : <Icon n="ad" size={14} style={{ color: '#fff' }} />}
+            </span>
+          </RoundBtn>
+        </Labeled>
+        <Labeled text="Qua màn" tip="Xem quảng cáo để qua màn này (được 1 sao)">
+          <RoundBtn size={50} dim={busy || lockedUI || (!save.removeAds && !adService.canShowRewarded())} onClick={skip} label="Qua màn">
+            <Icon n="skip" size={24} />
+            {!save.removeAds && <span className="absolute -top-1 -right-1 grid place-items-center rounded-full text-white" style={{ width: 20, height: 20, background: 'var(--peach)', border: '2px solid var(--card)' }}><Icon n="ad" size={12} style={{ color: '#fff' }} /></span>}
+          </RoundBtn>
+        </Labeled>
       </div>
       {confirmReset && (
         <Modal onClose={() => setConfirmReset(false)}>

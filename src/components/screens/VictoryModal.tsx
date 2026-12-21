@@ -61,8 +61,14 @@ export function VictoryModal({ result, level, mystery, canMystery, isLast, onX2,
           {result.speedBonus && <span className="grid place-items-center rounded-full text-white text-[12px] px-2 h-6" style={{ background: 'var(--peach)' }}>x2 <Icon n="timer" size={14} /></span>}
         </div>
         <div className="flex flex-col gap-3 w-full items-center">
-          <button disabled={doubled || !adService.canShowRewarded()} onClick={x2} className="pill-3d peach flex items-center justify-center gap-2 text-[17px] w-full" style={{ height: 54 }}>
-            <Icon n="ad" size={22} />{doubled ? 'x2 ✓' : 'x2 Xu (Ads)'}
+          <button disabled={doubled || !adService.canShowRewarded()} onClick={x2} className="pill-3d peach flex items-center justify-center gap-2.5 w-full" style={{ height: 62, animation: doubled ? undefined : 'breathe 1.6s ease-in-out infinite' }}>
+            <Icon n="ad" size={26} />
+            {doubled ? <span className="text-[18px]">Đã nhân đôi x2 ✓</span> : (
+              <span className="flex flex-col items-start leading-tight">
+                <span className="text-[19px]">x2 Xu (Ads)</span>
+                <span className="flex items-center gap-1 text-[11.5px] opacity-95">Xem quảng cáo, nhận thêm <CoinSvg size={13} />+{result.coins} Xu</span>
+              </span>
+            )}
           </button>
           <button onClick={onNext} className="pill-3d breathe flex items-center justify-center gap-2 text-[19px] w-full" style={{ height: 62 }}>
             {isLast && !mystery ? <Icon n="home" size={26} /> : <>MÀN TIẾP THEO <Icon n="next" size={22} /></>}

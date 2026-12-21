@@ -8,7 +8,7 @@ import { CleanEngine } from '../engines/CleanEngine'
 import { FinishEngine } from '../engines/FinishEngine'
 import { solvedSnapshot, startSnapshot } from '../engines/snapshots'
 import { chapterOf } from '../../data/levels'
-import { toolSprite } from '../../data/decor'
+import { equippedOf, toolSprite } from '../../data/decor'
 import { useSave } from '../../store'
 
 const noop = () => {}
@@ -41,11 +41,11 @@ export function PeekOverlay({ level }: { level: LevelDef }) {
     const fit = () => setScale(Math.max(0.5, Math.min(el.clientWidth / 360, el.clientHeight / 560, 1.55)))
     fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect()
   }, [])
-  const tool = toolSprite(save.equipped.tool)
+  const tool = toolSprite(equippedOf(save, 'tool').id)
   const layer = (on: boolean): React.CSSProperties => ({ position: 'absolute', inset: 0, opacity: on ? 1 : 0, transition: 'opacity .45s' })
   return (
     <div className="fixed inset-0 z-[95] flex flex-col pointer-events-none anim-fade">
-      <BackgroundScene chapter={chapterOf(level.id) as 1 | 2 | 3} surface={level.surface} desk={save.equipped.desk} />
+      <BackgroundScene chapter={chapterOf(level.id) as 1 | 2 | 3} surface={level.surface} desk={equippedOf(save, 'desk').id} />
       <div className="relative z-10 flex justify-center pt-4 safe-top">
         <span className="glass rounded-full px-5 h-11 grid place-items-center font-black text-[16px]" style={{ color: showAfter ? 'var(--avocado)' : 'var(--peach)' }}>
           {showAfter ? 'Sau ✨' : 'Trước'}

@@ -4,6 +4,7 @@ import { ItemSprite } from '../ItemSprite'
 import { ResumeBadge, RoundBtn, VolumeButton } from '../ui'
 import { useDrafts } from '../../services/drafts'
 import { LEVELS, MAX_STARS, chapterOf } from '../../data/levels'
+import { equippedOf } from '../../data/decor'
 import { QUESTS } from '../../data/quests'
 import { useSave } from '../../store'
 import { todayStr } from '../../services/storage'
@@ -22,7 +23,7 @@ export function HomeScreen({ onPlay, onOpen }: Props) {
 
   return (
     <div className="fixed inset-0 flex flex-col anim-fade" style={{ animation: 'fadeIn .5s both' }}>
-      <BackgroundScene chapter={chapterOf(cur.id) as 1 | 2 | 3} surface={cur.surface} desk={save.equipped.desk} />
+      <BackgroundScene chapter={chapterOf(cur.id) as 1 | 2 | 3} surface={cur.surface} desk={equippedOf(save, 'desk').id} />
       {/* top corners */}
       <div className="relative z-10 flex items-start justify-between px-4 safe-top">
         <div className="flex items-center gap-2">

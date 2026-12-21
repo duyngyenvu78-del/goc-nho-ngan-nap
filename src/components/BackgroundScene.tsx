@@ -13,6 +13,19 @@ function deskTexture(desk: string): React.CSSProperties {
     backgroundImage: 'radial-gradient(circle at 12% 18%, #D98F7A 0 5px, transparent 6px), radial-gradient(circle at 70% 30%, #7FA79B 0 6px, transparent 7px), radial-gradient(circle at 40% 70%, #E3C07A 0 5px, transparent 6px), radial-gradient(circle at 88% 82%, #9A8FB8 0 6px, transparent 7px), radial-gradient(circle at 25% 90%, #6F6A66 0 3px, transparent 4px), radial-gradient(circle at 58% 12%, #6F6A66 0 3px, transparent 4px)',
     backgroundSize: '120px 120px',
   }
+  if (desk === 'desk_walnut') return {
+    backgroundColor: '#6B4630',
+    backgroundImage: 'repeating-linear-gradient(90deg, rgba(30,16,8,.28) 0 2px, transparent 2px 74px), repeating-linear-gradient(0deg, rgba(255,220,180,.06) 0 2px, transparent 2px 9px), linear-gradient(180deg, #7A5238, #5A3824)',
+  }
+  if (desk === 'desk_picnic') return {
+    backgroundColor: '#BFE3B4',
+    backgroundImage: 'repeating-linear-gradient(90deg, rgba(255,255,255,.55) 0 28px, transparent 28px 56px), repeating-linear-gradient(0deg, rgba(255,255,255,.45) 0 28px, transparent 28px 56px), radial-gradient(circle at 30% 30%, #CFEFC4, #A9D79C)',
+  }
+  if (desk === 'desk_marble') return {
+    backgroundColor: '#D8F1E8',
+    backgroundImage: 'linear-gradient(115deg, transparent 38%, rgba(120,190,170,.35) 39%, transparent 41%), linear-gradient(65deg, transparent 58%, rgba(120,190,170,.3) 59%, transparent 61.5%), linear-gradient(160deg, transparent 20%, rgba(255,255,255,.55) 21%, transparent 24%), linear-gradient(180deg, #E4F7F0, #CBE9DE)',
+    backgroundSize: '220px 220px, 260px 260px, 300px 300px, 100% 100%',
+  }
   if (desk === 'desk_checker') return {
     backgroundColor: '#FFF3F0',
     backgroundImage: 'linear-gradient(45deg, #F7B0A0 25%, transparent 25%, transparent 75%, #F7B0A0 75%), linear-gradient(45deg, #F7B0A0 25%, transparent 25%, transparent 75%, #F7B0A0 75%)',

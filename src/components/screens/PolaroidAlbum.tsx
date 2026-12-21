@@ -13,6 +13,7 @@ export function PolaroidAlbum({ onClose, onPick }: { onClose: () => void; onPick
   const drafts = useDrafts()
   return (
     <Modal onClose={onClose} wide>
+      <div className="flex items-center gap-1.5 pr-9 font-bold text-[11.5px]" style={{ color: 'var(--muted)' }}><ItemSprite k="sponge" w={20} h={14} />= màn có lau dọn (dùng dụng cụ lau bạn đã chọn ở Góc Trang Trí)</div>
       <div className="grid grid-cols-3 gap-x-3 gap-y-5 pt-6 pb-2" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
         {LEVELS.map((lv, i) => {
           const stars = save.best[lv.id] ?? 0, cleared = stars > 0, locked = lv.id > save.current
@@ -26,6 +27,7 @@ export function PolaroidAlbum({ onClose, onPick }: { onClose: () => void; onPick
                   {locked && <div className="absolute inset-0 grid place-items-center" style={{ background: 'rgba(70,60,55,.35)', color: '#fff' }}><Icon n="lock" size={22} /></div>}
                 </div>
                 <div className="text-center font-black text-[12px] leading-5" style={{ color: '#4A3B32', fontFamily: 'inherit' }}>{lv.id}</div>
+                {lv.tags.includes('CLEAN') && <span title="Màn có lau dọn: dùng dụng cụ lau" className="absolute grid place-items-center rounded-full" style={{ left: 2, bottom: 2, width: 22, height: 22, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.25)' }}><ItemSprite k="sponge" w={17} h={13} /></span>}
                 {drafts[lv.id] && !locked && <ResumeBadge className="absolute" style={{ left: 4, top: 4, fontSize: 9, padding: '3px 6px' }} />}
               </div>
               {cleared && (
