@@ -1,0 +1,44 @@
+import { useEffect, type ReactNode } from 'react'
+import { Icon } from './Icons'
+import { sound } from '../audio/soundEngine'
+
+export function RoundBtn({ icon, onClick, size = 46, badge, dim, className = '', children, label }: {
+  icon?: string; onClick?: () => void; size?: number; badge?: boolean; dim?: boolean; className?: string; children?: ReactNode; label?: string
+}) {
+  return (
+    <button aria-label={label ?? icon} disabled={dim} onClick={() => { sound.ui('pop_up'); onClick?.() }}
+      className={`glass round-btn relative grid place-items-center rounded-full ${className}`}
+      style={{ width: size, height: size, opacity: dim ? 0.45 : 1, color: 'var(--ink)' }}>
+      {children ?? (icon && <Icon n={icon} size={size * 0.5} />)}
+      {badge && <span className="absolute rounded-full" style={{ top: 2, right: 2, width: 13, height: 13, background: '#F26B6B', border: '2.5px solid var(--card)' }} />}
+    </button>
+  )
+}
+
+export function Modal({ children, onClose, wide, noClose }: { children: ReactNode; onClose?: () => void; wide?: boolean; noClose?: boolean }) {
+  useEffect(() => { sound.duck(true); return () => sound.duck(false) }, [])
+  return (
+    <div className="fixed inset-0 z-[80] grid place-items-center anim-fade safe-top safe-bottom" style={{ background: 'rgba(40,28,20,.42)', backdropFilter: 'blur(3px)' }}
+      onPointerDown={(e) => { if (e.target === e.currentTarget && !noClose) onClose?.() }}>
+      <div className="card-soft anim-pop relative" style={{ width: wide ? 'min(94vw, 420px)' : 'min(88vw, 360px)', maxHeight: '86vh', overflow: 'auto', padding: 20 }}>
+        {!noClose && onClose && (
+          <button aria-label="close" onClick={() => { sound.ui('pop_up'); onClose() }} className="round-btn absolute grid place-items-center rounded-full"
+            style={{ top: 10, right: 10, width: 34, height: 34, background: 'var(--slot)', color: 'var(--ink)' }}><Icon n="close" size={18} /></button>
+        )}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function Toggle({ on, onChange, icon, label }: { on: boolean; onChange: (v: boolean) => void; icon: string; label: string }) {
+  return (
+    <button onClick={() => { sound.ui('click_rotate'); onChange(!on) }} className="flex items-center w-full gap-3 py-2.5 text-left">
+      <span className="grid place-items-center rounded-2xl" style={{ width: 38, height: 38, background: 'var(--slot)' }}><Icon n={icon} size={20} /></span>
+      <span className="flex-1 font-extrabold text-[15px]">{label}</span>
+      <span className="relative rounded-full transition-colors" style={{ width: 52, height: 30, background: on ? 'var(--avocado)' : 'var(--slot)', boxShadow: 'inset 0 2px 4px rgba(0,0,0,.15)' }}>
+        <span className="absolute rounded-full bg-white transition-all" style={{ top: 3, left: on ? 25 : 3, width: 24, height: 24, boxShadow: '-1px 2px 4px rgba(0,0,0,.25)' }} />
+      </span>
+    </button>
+  )
+}
