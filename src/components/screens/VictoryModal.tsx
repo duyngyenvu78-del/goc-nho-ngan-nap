@@ -7,6 +7,7 @@ import { sound } from '../../audio/soundEngine'
 import { adService } from '../../services/adService'
 import type { WinResult } from './GameBoard'
 import type { LevelDef } from '../../types/game'
+import { AutoReturnHome } from '../AutoReturnHome'
 import { PeekOverlay } from './PeekOverlay'
 
 interface Props {
@@ -74,8 +75,8 @@ export function VictoryModal({ result, level, mystery, canMystery, isLast, onX2,
             {isLast && !mystery ? <Icon n="home" size={26} /> : <>MÀN TIẾP THEO <Icon n="next" size={22} /></>}
           </button>
         </div>
-        <div className="flex gap-3">
-          <button onClick={onHome} aria-label="home" className="glass round-btn rounded-full grid place-items-center" style={{ width: 46, height: 46 }}><Icon n="home" size={22} /></button>
+        <div className="flex gap-3 items-center">
+          <AutoReturnHome onHome={onHome} />
           {!mystery && <button onClick={onReplay} aria-label="replay" className="glass round-btn rounded-full grid place-items-center" style={{ width: 46, height: 46 }}><Icon n="reset" size={22} /></button>}
           <button aria-label="Trước / Sau" title="Giữ để xem Trước / Sau" onPointerDown={(e) => { e.preventDefault(); sound.ui('pop_up'); setPeek(true) }} onContextMenu={(e) => e.preventDefault()}
             className="glass round-btn rounded-full grid place-items-center select-none" style={{ width: 46, height: 46, touchAction: 'none', WebkitTouchCallout: 'none' }}>

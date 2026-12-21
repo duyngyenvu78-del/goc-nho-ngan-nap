@@ -17,6 +17,7 @@ import { useSave } from '../../store'
 import { sound } from '../../audio/soundEngine'
 import { adService } from '../../services/adService'
 import { TimeUpModal } from './TimeUpModal'
+import { Hourglass } from '../Hourglass'
 import { clearDraft, getDraft, saveDraft } from '../../services/drafts'
 
 export interface WinResult { stars: number; coins: number; speedBonus: boolean; usedRewarded: boolean }
@@ -60,6 +61,9 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   const timed = !!level.timeLimitSec && !mystery && !save.settings.relaxedMode
   const remRef = useRef(draft0.current?.remainingSec ?? level.timeLimitSec ?? 0)
   const [remain, setRemain] = useState(Math.ceil(remRef.current))
+  const [paused, setPaused] = useState(false)
+  const [flips, setFlips] = useState(0)
+  const flip = useCallback(() => setFlips((f) => f + 1), [])
   const [timeUp, setTimeUp] = useState(() => timed && !!draft0.current && draft0.current.remainingSec === 0)
   const totals = useMemo(() => level.stages.map(stageTotal), [level])
   const sum = totals.reduce((a, b) => a + b, 0)
@@ -113,12 +117,35 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
       if (sec !== before) {
         setRemain(sec)
         if (sec > 0 && sec <= 15) sound.ui('tick')
+        if (sec === 15) flip()
+        dirtyRef.current = true; persist() // remainingSec is saved on every change
       }
       if (remRef.current <= 0) { dirtyRef.current = true; persist(); setTimeUp(true); sound.vibrate(20) }
       else if (dirtyRef.current && ++n % 20 === 0) persist()
     }, 250)
     return () => clearInterval(t)
-  }, [timed, persist])
+  }, [timed, persist, flip])
+
+  // pause: flip the glass, save exact progress, stop the clock and open the overlay
+  const pauseNow = useCallback(() => {
+    if (finalRef.current || finished.current) return
+    flip(); dirtyRef.current = true; persist(); setPaused(true)
+  }, [flip, persist])
+  const resume = () => { sound.ui('pop_up'); flip(); lastInput.current = Date.now(); setPaused(false) }
+  // idle detection: 45s without pointer / touch input -> auto pause
+  const lastInput = useRef(Date.now())
+  useEffect(() => {
+    const touch = () => { lastInput.current = Date.now() }
+    const ev = ['pointerdown', 'pointermove', 'touchstart']
+    ev.forEach((e) => window.addEventListener(e, touch, true))
+    const vis = () => { lastInput.current = Date.now() }
+    document.addEventListener('visibilitychange', vis)
+    const id = setInterval(() => {
+      if (document.hidden || pausedRef.current || finished.current) return
+      if (Date.now() - lastInput.current >= 45_000) pauseNow()
+    }, 1000)
+    return () => { clearInterval(id); ev.forEach((e) => window.removeEventListener(e, touch, true)); document.removeEventListener('visibilitychange', vis) }
+  }, [pauseNow])
 
   const toLocal = useCallback((cx: number, cy: number) => {
     const r = stageRef.current!.getBoundingClientRect(); const s = r.width / 360
@@ -185,7 +212,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
     setBusy(false)
     if (!ok || !aliveRef.current || finalRef.current) return false
     stats.current.rewarded = true
-    remRef.current += sec; setRemain(Math.ceil(remRef.current)); setTimeUp(false); persist()
+    remRef.current += sec; setRemain(Math.ceil(remRef.current)); setTimeUp(false); flip(); dirtyRef.current = true; persist()
     return true
   }
   const timeUpSkip = async () => {
@@ -202,13 +229,13 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
     stats.current.reset++; sound.ui('click_rotate')
     clearDraft(level.id); dirtyRef.current = false; engineSnap.current = null; initialRef.current = undefined
     stageIdxRef.current = 0; clock.current = { base: 0, since: Date.now() }
-    remRef.current = level.timeLimitSec ?? 0; setRemain(Math.ceil(remRef.current)); setTimeUp(false)
+    remRef.current = level.timeLimitSec ?? 0; setRemain(Math.ceil(remRef.current)); setTimeUp(false); setPaused(false)
     setStageIdx(0); setDone(0); setNonce((n) => n + 1)
   }
   const offline = !adService.canShowRewarded() && save.hints === 0
 
   const tutorial = { drag: save.tutorial.drag || level.id !== 1 || !!mystery, rotate: save.tutorial.rotate, clean: save.tutorial.clean }
-  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset || timeUp || busy, initial: initialRef.current, onState: onEngineState }
+  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset || timeUp || busy || paused, initial: initialRef.current, onState: onEngineState }
   const key = `${level.id}-${stageIdx}-${nonce}`
   let engine = null
   if (stage.type === 'SLOT') engine = <SlotEngine key={key} ref={engineRef} stage={stage} {...common} />
@@ -217,7 +244,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   else if (stage.type === 'CLEAN') engine = <CleanEngine key={key} ref={engineRef} stage={stage} {...common} />
   else engine = <FinishEngine key={key} ref={engineRef} stage={stage} {...common} />
 
-  pausedRef.current = confirmReset || busy || timeUp || lockedUI
+  pausedRef.current = confirmReset || busy || timeUp || lockedUI || paused
   const mm = String(Math.floor(remain / 60)).padStart(2, '0'), ss = String(remain % 60).padStart(2, '0')
   const warn = timed && remain > 0 && remain <= 15
   // "Hiệu ứng xếp đúng": burst of the equipped effect wherever the last piece snapped
@@ -258,15 +285,18 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
         </div>
         {timed && (
           <div className="flex items-center gap-1">
-            <div className="glass rounded-full h-11 flex items-center gap-1 px-3 font-black text-[14px] tabular-nums" aria-label="timer"
-              style={{ color: warn ? '#fff' : 'var(--ink)', background: warn ? '#F2A83B' : undefined, animation: warn ? 'gentlePulse 1s ease-in-out infinite' : undefined, transition: 'background .4s' }}>
-              <Icon n="timer" size={17} />{mm}:{ss}
-            </div>
-            <button aria-label="+30s" title="Xem quảng cáo để thêm 30 giây" disabled={busy || lockedUI || timeUp || (!save.removeAds && !adService.canShowRewarded())}
+            <div className="glass rounded-full h-11 flex items-center gap-1 pl-2 pr-1.5 font-black text-[14px] tabular-nums" aria-label="timer"
+              style={{ color: 'var(--ink)', background: warn ? 'rgba(255,214,140,.85)' : undefined, animation: warn ? 'amberPulse 1s ease-in-out infinite' : undefined, transition: 'background .4s' }}>
+              <button aria-label="Tạm dừng" title="Chạm để tạm dừng" onClick={() => { sound.ui('pop_up'); pauseNow() }} disabled={lockedUI || timeUp || busy} className="grid place-items-center" style={{ width: 28, height: 36 }}>
+                <Hourglass ratio={(timeUp ? 0 : remain) / (level.timeLimitSec || 1)} flips={flips} size={22} running={!paused && !timeUp && !busy} warn={warn} />
+              </button>
+              <span className="min-w-[44px] text-center">{mm}:{ss}</span>
+              <button aria-label="+30s" title="Xem quảng cáo để thêm 30 giây" disabled={busy || lockedUI || timeUp || (!save.removeAds && !adService.canShowRewarded())}
               onClick={() => { sound.ui('pop_up'); void addTime(30) }}
               className="rounded-full font-black text-[11px] text-white px-2 h-7 flex items-center gap-0.5 disabled:opacity-40" style={{ background: 'var(--avocado)' }}>
               +30s{!save.removeAds && <Icon n="ad" size={11} style={{ color: '#fff' }} />}
-            </button>
+              </button>
+            </div>
           </div>
         )}
         <VolumeButton size={44} />
@@ -304,7 +334,21 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
         </Labeled>
       </div>
       {timeUp && !celebrate && (
-        <TimeUpModal busy={busy} adsOk={save.removeAds || adService.canShowRewarded()} onContinue={() => void addTime(45)} onSkip={() => void timeUpSkip()} onReplay={doReset} />
+        <TimeUpModal busy={busy} adsOk={save.removeAds || adService.canShowRewarded()} onContinue={() => void addTime(45)} onSkip={() => void timeUpSkip()} onReplay={doReset} onHome={onExit} />
+      )}
+      {paused && !timeUp && !celebrate && !confirmReset && (
+        <Modal noClose>
+          <div className="flex flex-col items-center gap-3 pt-1 text-center">
+            <div style={{ animation: 'floaty 3s ease-in-out infinite' }}><Hourglass ratio={timed ? remain / (level.timeLimitSec || 1) : 1} flips={flips} size={40} running={false} /></div>
+            <div className="font-black text-[22px] leading-tight">Tạm dừng</div>
+            <div className="font-bold text-[13px] opacity-70">Bài của bé đã được lưu, cứ thong thả nhé.</div>
+            <div className="flex flex-col gap-2.5 w-full mt-1">
+              <button onClick={resume} className="pill-3d text-[18px] w-full" style={{ height: 56 }}>TIẾP TỤC</button>
+              <button onClick={() => { sound.ui('click_rotate'); if (hasProgress()) setConfirmReset(true); else doReset() }} className="pill-3d peach text-[15px] w-full" style={{ height: 46 }}>CHƠI LẠI</button>
+              <button onClick={() => { sound.ui('pop_up'); onExit() }} className="w-full rounded-full font-black text-[15px] flex items-center justify-center gap-2" style={{ height: 46, background: 'var(--slot)', color: 'var(--ink)' }}><Icon n="home" size={18} />TRANG CHỦ</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {confirmReset && (
         <Modal onClose={() => setConfirmReset(false)}>

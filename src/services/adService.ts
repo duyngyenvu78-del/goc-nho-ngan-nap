@@ -7,10 +7,13 @@ let lastAdAt = 0
 let nextGap = 2 + Math.round(Math.random()) // 2–3 wins
 let rewardedThisLevel = false
 let removeAds = false
+let playing = false
 
 export const adService = {
   setPresenter(p: Presenter) { presenter = p },
   setRemoveAds(v: boolean) { removeAds = v },
+  /** true while an ad presenter is on screen */
+  get isPlaying() { return playing },
   isOnline() { return typeof navigator === 'undefined' ? true : navigator.onLine },
   canShowRewarded() { return removeAds || this.isOnline() },
 
@@ -18,7 +21,9 @@ export const adService = {
   async showRewarded(): Promise<boolean> {
     if (removeAds) { rewardedThisLevel = true; return true }
     if (!this.isOnline() || !presenter) return false
-    const ok = await presenter('rewarded')
+    playing = true
+    let ok = false
+    try { ok = await presenter('rewarded') } finally { playing = false }
     if (ok) { rewardedThisLevel = true; lastAdAt = Date.now() }
     return ok
   },
@@ -34,7 +39,8 @@ export const adService = {
     if (winsSinceAd >= nextGap && cooled) {
       winsSinceAd = 0; nextGap = 2 + Math.round(Math.random())
       lastAdAt = Date.now()
-      await presenter('interstitial')
+      playing = true
+      try { await presenter('interstitial') } finally { playing = false }
     }
   },
 }

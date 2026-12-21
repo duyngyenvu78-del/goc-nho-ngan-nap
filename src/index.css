@@ -93,3 +93,8 @@ button { font-family: inherit; cursor: pointer; border: 0; background: none; col
 @keyframes fxRise { 0% { transform: translate(0,0) scale(.2); opacity: 0 } 15% { opacity: .95 } 60% { transform: translate(calc(var(--dx) * .6), calc(var(--dy) * .6)) scale(1) } 100% { transform: translate(var(--dx), var(--dy)) scale(1.15); opacity: 0 } }
 @keyframes fxFall { 0% { transform: translate(0,-8px) scale(.4) rotate(0); opacity: 0 } 15% { opacity: 1 } 100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--r)); opacity: 0 } }
 @keyframes giftShake { 0%,100% { transform: rotate(0) } 20% { transform: rotate(-12deg) scale(1.05) } 40% { transform: rotate(10deg) scale(1.1) } 60% { transform: rotate(-8deg) scale(1.1) } 80% { transform: rotate(6deg) } }
+
+/* hourglass */
+.hg-rot { transition: transform .7s cubic-bezier(.45,.05,.25,1.15); }
+@keyframes hgStream { 0% { stroke-dashoffset: 0 } 100% { stroke-dashoffset: -6 } }
+@keyframes amberPulse { 0%,100% { box-shadow: -3px 4px 12px var(--shadow), 0 0 0 0 rgba(242,168,59,.0) } 50% { box-shadow: -3px 4px 12px var(--shadow), 0 0 0 5px rgba(242,168,59,.28) } }

@@ -64,11 +64,11 @@ const RAW_LEVELS: LevelDef[] = [
   { id: 30, title: 'Cốp xe cắm trại cuối tuần', tags: 'CLEAN+GRID', cover: 'car', surface: 'grass', stages: [sweep(6, 'dust'), grid(8, 8, 0.88, 300, ['tin', 'ball', 'bear', 'can', 'box', 'towel', 'bottle', 'car'], BRIGHT), fin('trunk')] },
 ]
 
-/** Kid-friendly countdown per level (seconds). Levels 1–5 are untimed. */
+/** Kid-friendly countdown per level (seconds). Every level is timed; players can hide timers via Settings → Chế độ Thư Giãn. */
 const TIME_LIMITS: Record<number, number> = {
-  6: 120, 7: 130, 8: 140, 9: 150, 10: 180,
-  11: 150, 12: 150, 13: 160, 14: 165, 15: 170, 16: 210, 17: 165, 18: 175, 19: 180, 20: 210,
-  21: 180, 22: 190, 23: 200, 24: 240, 25: 210, 26: 220, 27: 200, 28: 210, 29: 230, 30: 270,
+  1: 90, 2: 110, 3: 110, 4: 120, 5: 135, 6: 140, 7: 135, 8: 140, 9: 150, 10: 180,
+  11: 150, 12: 150, 13: 150, 14: 150, 15: 165, 16: 210, 17: 175, 18: 175, 19: 175, 20: 210,
+  21: 195, 22: 195, 23: 195, 24: 195, 25: 220, 26: 225, 27: 225, 28: 225, 29: 225, 30: 270,
 }
 export const LEVELS: LevelDef[] = RAW_LEVELS.map((l) => ({ ...l, timeLimitSec: TIME_LIMITS[l.id] }))
 
