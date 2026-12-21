@@ -23,6 +23,18 @@ import { clearDraft, getDraft, saveDraft } from '../../services/drafts'
 export interface WinResult { stars: number; coins: number; speedBonus: boolean; usedRewarded: boolean }
 interface Props { level: LevelDef; mystery?: boolean; onExit: () => void; onWin: (r: WinResult) => void }
 
+function missionOf(st: Stage): { icon: string; text: string } {
+  switch (st.type) {
+    case 'CLEAN': return { icon: 'sparkle', text: 'Dùng tay lau sạch mọi vết bẩn nhé!' }
+    case 'RULE': return { icon: 'note', text: st.mode === 'groups' ? 'Xếp mỗi món vào đúng nhóm của nó' : 'Xếp đúng thứ tự theo gợi ý bên trái' }
+    case 'SLOT': return { icon: 'parcel', text: 'Kéo từng món vào đúng khuôn vừa vặn' }
+    case 'GRID': return { icon: 'puzzle', text: 'Xoay và xếp gọn tất cả vào khung' }
+    default: return {
+      icon: 'check',
+      text: ({ zip: 'Kéo khóa kéo để hoàn tất!', lamp: 'Chạm công tắc để hoàn tất!', door: 'Đóng cửa tủ lại nào!', trunk: 'Đóng cốp xe lại nào!' } as Record<string, string>)[st.variant] ?? 'Chạm để hoàn tất!',
+    }
+  }
+}
 const stageTotal = (s: Stage) => s.type === 'SLOT' ? s.items.length : s.type === 'GRID' ? generateGrid(s).length : s.type === 'RULE' ? s.items.length : s.type === 'CLEAN' ? (s.mode === 'wipe' ? 4 : s.n ?? 6) : 1
 
 /** Round button + a short Vietnamese caption (and tooltip) so kids know what it does. */
@@ -237,6 +249,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   const tutorial = { drag: save.tutorial.drag || level.id !== 1 || !!mystery, rotate: save.tutorial.rotate, clean: save.tutorial.clean }
   const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset || timeUp || busy || paused, initial: initialRef.current, onState: onEngineState }
   const key = `${level.id}-${stageIdx}-${nonce}`
+  const mission = missionOf(stage)
   let engine = null
   if (stage.type === 'SLOT') engine = <SlotEngine key={key} ref={engineRef} stage={stage} {...common} />
   else if (stage.type === 'GRID') engine = <GridEngine key={key} ref={engineRef} stage={stage} {...common} />
@@ -279,9 +292,10 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
       {/* top bar */}
       <div className="relative z-20 flex items-center gap-2 px-3 safe-top">
         <RoundBtn icon="home" onClick={onExit} size={44} />
-        <div className="glass flex-1 min-w-0 flex items-center justify-between rounded-full px-4 h-11">
-          <span className="truncate font-black text-[14px]">{mystery ? 'Hộp Mù' : `Màn ${level.id} • ${level.title}`}</span>
-          <span className="font-black text-[14px] tabular-nums ml-2" style={{ color: 'var(--avocado)' }}>{Math.min(sum, before + done)}/{sum}</span>
+        <div className="glass flex-1 min-w-0 flex items-center justify-center rounded-full px-3 h-11">
+          <span className="whitespace-nowrap font-black text-[14px] tabular-nums">
+            {mystery ? 'Hộp Mù' : `Màn ${level.id}`} <span className="opacity-50">•</span> <span style={{ color: 'var(--avocado)' }}>{Math.min(sum, before + done)}/{sum}</span>
+          </span>
         </div>
         {timed && (
           <div className="flex items-center gap-1">
@@ -300,6 +314,18 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
           </div>
         )}
         <VolumeButton size={44} />
+      </div>
+      {/* mission banner */}
+      <div className="relative z-20 px-3 pt-2">
+        <div className="glass mx-auto flex items-center gap-3 rounded-3xl px-3 py-2 w-full" role="status" aria-live="polite">
+          <span className="grid place-items-center shrink-0 rounded-full" style={{ width: 36, height: 36, background: 'var(--avocado)', color: '#fff' }}>
+            <Icon n={mission.icon} size={22} style={{ color: '#fff' }} />
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="font-black text-[15px] break-words">{mystery ? 'Hộp Mù' : level.title}</div>
+            <div className="font-bold text-[13px] opacity-80 break-words">{mission.text}</div>
+          </div>
+        </div>
       </div>
       {/* playfield */}
       <div ref={playRef} className="relative flex-1 min-h-0 z-10">
