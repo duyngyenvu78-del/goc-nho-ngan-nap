@@ -32,6 +32,8 @@ export interface LevelDef {
   tags: string
   cover: SpriteKey
   surface?: Surface
+  /** countdown in seconds; undefined = untimed (relaxed) */
+  timeLimitSec?: number
   stages: Stage[]
 }
 
@@ -58,7 +60,7 @@ export interface EngineProps<S> {
   onState?: (snap: unknown) => void
 }
 
-export interface Settings { bgm: boolean; sfx: boolean; haptics: boolean; dark: boolean; speed: boolean; masterVolume: number; bgmVolume: number; sfxVolume: number }
+export interface Settings { bgm: boolean; sfx: boolean; haptics: boolean; dark: boolean; speed: boolean; relaxedMode: boolean; masterVolume: number; bgmVolume: number; sfxVolume: number }
 
 export interface SaveData {
   v: 1

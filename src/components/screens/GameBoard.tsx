@@ -16,6 +16,7 @@ import { snapFx } from '../../services/fx'
 import { useSave } from '../../store'
 import { sound } from '../../audio/soundEngine'
 import { adService } from '../../services/adService'
+import { TimeUpModal } from './TimeUpModal'
 import { clearDraft, getDraft, saveDraft } from '../../services/drafts'
 
 export interface WinResult { stars: number; coins: number; speedBonus: boolean; usedRewarded: boolean }
@@ -55,12 +56,14 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   const [celebrate, setCelebrate] = useState(false)
   const [busy, setBusy] = useState(false)
   const stats = useRef({ hints: 0, undo: 0, reset: 0, rewarded: false, ...(draft0.current?.stats ?? {}) })
-  const [time, setTime] = useState(0)
-  const speed = save.settings.speed && save.current >= 6 && !mystery
+  // ----- kid-friendly countdown (untimed on early levels, Hộp Mù and in relaxed mode) -----
+  const timed = !!level.timeLimitSec && !mystery && !save.settings.relaxedMode
+  const remRef = useRef(draft0.current?.remainingSec ?? level.timeLimitSec ?? 0)
+  const [remain, setRemain] = useState(Math.ceil(remRef.current))
+  const [timeUp, setTimeUp] = useState(() => timed && !!draft0.current && draft0.current.remainingSec === 0)
   const totals = useMemo(() => level.stages.map(stageTotal), [level])
   const sum = totals.reduce((a, b) => a + b, 0)
   const before = totals.slice(0, stageIdx).reduce((a, b) => a + b, 0)
-  const limit = 40 + sum * 7
   // accumulated play time: banked ms + the running session (paused while the tab is hidden)
   const clock = useRef({ base: draft0.current?.elapsed ?? 0, since: Date.now() })
   const elapsedMs = () => clock.current.base + (clock.current.since ? Date.now() - clock.current.since : 0)
@@ -68,7 +71,7 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
 
   const persist = useCallback(() => {
     if (mystery || finalRef.current || !dirtyRef.current) return
-    saveDraft(level.id, { v: 1, stageIdx: stageIdxRef.current, engine: engineSnap.current, elapsed: elapsedMs(), stats: { ...stats.current }, ts: Date.now() })
+    saveDraft(level.id, { v: 1, stageIdx: stageIdxRef.current, engine: engineSnap.current, elapsed: elapsedMs(), remainingSec: remRef.current, stats: { ...stats.current }, ts: Date.now() })
   }, [level.id, mystery]) // eslint-disable-line react-hooks/exhaustive-deps
   const onEngineState = useCallback((snap: unknown) => { engineSnap.current = snap; dirtyRef.current = true; persist() }, [persist])
 
@@ -95,12 +98,27 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
     fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect()
   }, [])
 
-  // speed timer
+  // countdown: paused while any modal / ad is up, the level is locked, or the tab is hidden
+  const pausedRef = useRef(false)
+  const finished = useRef(false)
   useEffect(() => {
-    if (!speed) return
-    const t = setInterval(() => { if (!finishedAt.current) setTime(Math.floor(elapsedMs() / 1000)) }, 500)
+    if (!timed) return
+    let last = performance.now(), n = 0
+    const t = setInterval(() => {
+      const now = performance.now(), dt = (now - last) / 1000; last = now
+      if (pausedRef.current || document.hidden || finished.current) return
+      const before = Math.ceil(remRef.current)
+      remRef.current = Math.max(0, remRef.current - Math.min(dt, 1))
+      const sec = Math.ceil(remRef.current)
+      if (sec !== before) {
+        setRemain(sec)
+        if (sec > 0 && sec <= 15) sound.ui('tick')
+      }
+      if (remRef.current <= 0) { dirtyRef.current = true; persist(); setTimeUp(true); sound.vibrate(20) }
+      else if (dirtyRef.current && ++n % 20 === 0) persist()
+    }, 250)
     return () => clearInterval(t)
-  }, [speed])
+  }, [timed, persist])
 
   const toLocal = useCallback((cx: number, cy: number) => {
     const r = stageRef.current!.getBoundingClientRect(); const s = r.width / 360
@@ -117,18 +135,16 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   /** Ends the level: a normal win, or `skipped` (via rewarded ad) which always counts as 1 star. */
   const finishLevel = useCallback((skipped: boolean) => {
     finalRef.current = true; clearDraft(level.id)
-    finishedAt.current = elapsedMs(); setLockedUI(true); setCelebrate(true)
+    finished.current = true; finishedAt.current = elapsedMs(); setLockedUI(true); setCelebrate(true)
     sound.ui('win_chime'); sound.vibrate([25, 50, 40])
     setTimeout(() => {
       const st = stats.current
       const pen = st.hints + Math.floor((st.undo + st.reset) / 3)
       const stars = skipped ? 1 : Math.max(1, Math.min(3, 3 - pen))
-      const secs = finishedAt.current / 1000
-      const speedBonus = !skipped && speed && secs <= limit
       const base = mystery ? 60 : 20 + stars * 10 + Math.ceil(level.id / 3) * 2
-      onWin({ stars, coins: speedBonus ? base * 2 : base, speedBonus, usedRewarded: st.rewarded })
+      onWin({ stars, coins: base, speedBonus: false, usedRewarded: st.rewarded })
     }, 950)
-  }, [level, speed, limit, mystery, onWin]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [level, mystery, onWin]) // eslint-disable-line react-hooks/exhaustive-deps
   const onDone = useCallback(() => {
     if (!aliveRef.current || finalRef.current) return // left the level meanwhile: the draft keeps the finished state
     if (stageIdx < level.stages.length - 1) {
@@ -160,18 +176,39 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
     setBusy(false)
     if (ok && aliveRef.current && !finalRef.current) finishLevel(true)
   }
+  const addTime = async (sec: number): Promise<boolean> => {
+    if (busy || lockedUI || finalRef.current) return false
+    setBusy(true)
+    let ok = false
+    if (save.removeAds) ok = true
+    else if (adService.canShowRewarded()) ok = await adService.showRewarded()
+    setBusy(false)
+    if (!ok || !aliveRef.current || finalRef.current) return false
+    stats.current.rewarded = true
+    remRef.current += sec; setRemain(Math.ceil(remRef.current)); setTimeUp(false); persist()
+    return true
+  }
+  const timeUpSkip = async () => {
+    if (busy || finalRef.current) return
+    setBusy(true)
+    let ok = save.removeAds
+    if (!ok && adService.canShowRewarded()) ok = await adService.showRewarded()
+    setBusy(false)
+    if (ok && aliveRef.current && !finalRef.current) { stats.current.rewarded = true; setTimeUp(false); finishLevel(true) }
+  }
   const hasProgress = () => dirtyRef.current || stageIdx > 0 || done > 0
   const doReset = () => {
     setConfirmReset(false)
     stats.current.reset++; sound.ui('click_rotate')
     clearDraft(level.id); dirtyRef.current = false; engineSnap.current = null; initialRef.current = undefined
-    stageIdxRef.current = 0; clock.current = { base: 0, since: Date.now() }; setTime(0)
+    stageIdxRef.current = 0; clock.current = { base: 0, since: Date.now() }
+    remRef.current = level.timeLimitSec ?? 0; setRemain(Math.ceil(remRef.current)); setTimeUp(false)
     setStageIdx(0); setDone(0); setNonce((n) => n + 1)
   }
   const offline = !adService.canShowRewarded() && save.hints === 0
 
   const tutorial = { drag: save.tutorial.drag || level.id !== 1 || !!mystery, rotate: save.tutorial.rotate, clean: save.tutorial.clean }
-  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset, initial: initialRef.current, onState: onEngineState }
+  const common = { toLocal, scale, onProgress, onDone, onAction, tutorial, markTutorial, toolSprite: toolSprite(equippedOf(save, 'tool').id), locked: lockedUI || confirmReset || timeUp || busy, initial: initialRef.current, onState: onEngineState }
   const key = `${level.id}-${stageIdx}-${nonce}`
   let engine = null
   if (stage.type === 'SLOT') engine = <SlotEngine key={key} ref={engineRef} stage={stage} {...common} />
@@ -180,8 +217,9 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
   else if (stage.type === 'CLEAN') engine = <CleanEngine key={key} ref={engineRef} stage={stage} {...common} />
   else engine = <FinishEngine key={key} ref={engineRef} stage={stage} {...common} />
 
-  const left = Math.max(0, limit - time)
-  const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0')
+  pausedRef.current = confirmReset || busy || timeUp || lockedUI
+  const mm = String(Math.floor(remain / 60)).padStart(2, '0'), ss = String(remain % 60).padStart(2, '0')
+  const warn = timed && remain > 0 && remain <= 15
   // "Hiệu ứng xếp đúng": burst of the equipped effect wherever the last piece snapped
   const fxId = equippedOf(save, 'fx').fxId ?? 'star'
   const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([])
@@ -218,11 +256,18 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
           <span className="truncate font-black text-[14px]">{mystery ? 'Hộp Mù' : `Màn ${level.id} • ${level.title}`}</span>
           <span className="font-black text-[14px] tabular-nums ml-2" style={{ color: 'var(--avocado)' }}>{Math.min(sum, before + done)}/{sum}</span>
         </div>
-        {save.current >= 6 && !mystery && (
-          <button aria-label="speed" onClick={() => { sound.ui('click_rotate'); update((s) => ({ ...s, settings: { ...s.settings, speed: !s.settings.speed } })) }}
-            className="glass round-btn rounded-full h-11 grid place-items-center px-3 gap-0.5" style={{ color: speed ? '#fff' : 'var(--ink)', background: speed ? 'var(--peach)' : undefined, minWidth: 44 }}>
-            <span className="flex items-center gap-1 font-black text-[12px] tabular-nums"><Icon n="timer" size={17} />{speed ? `${mm}:${ss}` : 'x2'}</span>
-          </button>
+        {timed && (
+          <div className="flex items-center gap-1">
+            <div className="glass rounded-full h-11 flex items-center gap-1 px-3 font-black text-[14px] tabular-nums" aria-label="timer"
+              style={{ color: warn ? '#fff' : 'var(--ink)', background: warn ? '#F2A83B' : undefined, animation: warn ? 'gentlePulse 1s ease-in-out infinite' : undefined, transition: 'background .4s' }}>
+              <Icon n="timer" size={17} />{mm}:{ss}
+            </div>
+            <button aria-label="+30s" title="Xem quảng cáo để thêm 30 giây" disabled={busy || lockedUI || timeUp || (!save.removeAds && !adService.canShowRewarded())}
+              onClick={() => { sound.ui('pop_up'); void addTime(30) }}
+              className="rounded-full font-black text-[11px] text-white px-2 h-7 flex items-center gap-0.5 disabled:opacity-40" style={{ background: 'var(--avocado)' }}>
+              +30s{!save.removeAds && <Icon n="ad" size={11} style={{ color: '#fff' }} />}
+            </button>
+          </div>
         )}
         <VolumeButton size={44} />
       </div>
@@ -258,6 +303,9 @@ export function GameBoard({ level, mystery, onExit, onWin }: Props) {
           </RoundBtn>
         </Labeled>
       </div>
+      {timeUp && !celebrate && (
+        <TimeUpModal busy={busy} adsOk={save.removeAds || adService.canShowRewarded()} onContinue={() => void addTime(45)} onSkip={() => void timeUpSkip()} onReplay={doReset} />
+      )}
       {confirmReset && (
         <Modal onClose={() => setConfirmReset(false)}>
           <div className="flex flex-col items-center gap-4 pt-2 text-center">

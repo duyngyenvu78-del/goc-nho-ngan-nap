@@ -49,6 +49,7 @@ button { font-family: inherit; cursor: pointer; border: 0; background: none; col
 .round-btn:active { transform: translateY(3px) scale(.96); }
 .round-btn { transition: transform .08s; }
 
+@keyframes gentlePulse { 0%,100% { scale: 1 } 50% { scale: 1.07 } }
 @keyframes breathe { 0%,100% { scale: 1 } 50% { scale: 1.03 } }
 @keyframes floaty { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
 @keyframes dust { 0% { transform: translate(0,0); opacity: 0 } 15% { opacity: .8 } 100% { transform: translate(40px,-90px); opacity: 0 } }

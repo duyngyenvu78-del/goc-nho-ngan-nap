@@ -11,6 +11,8 @@ export interface Draft {
   engine: unknown | null
   /** elapsed play time in ms (speed-mode timer) */
   elapsed: number
+  /** countdown seconds left (timed levels) */
+  remainingSec?: number
   stats: DraftStats
   ts: number
 }

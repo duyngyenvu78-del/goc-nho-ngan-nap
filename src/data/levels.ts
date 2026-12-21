@@ -26,7 +26,7 @@ const it = (k: string, c: string, extra: Partial<ItemDef> = {}): ItemDef => ({ k
 const sized = (k: string, cols: string[], sizes: number[]) => sizes.map((s, i) => it(k, cols[i % cols.length], { s, v: s }))
 const ramp = (k: string, cols: string[], extra: Partial<ItemDef> = {}) => cols.map((c, i) => it(k, c, { v: i, ...extra }))
 
-export const LEVELS: LevelDef[] = [
+const RAW_LEVELS: LevelDef[] = [
   // ---------------- Chapter 1 — Góc Học Tập ----------------
   { id: 1, title: 'Hộp bút mini', tags: 'SLOT', cover: 'pen', stages: [slot(3, [it('pen', '#F26B6B'), it('pencil', '#FFD166'), it('marker', '#5DB7DE'), it('eraser', '#6BBF7A'), it('scissors', '#FF9E5E'), it('ruler', '#F4D58D')])] },
   { id: 2, title: 'Khay hộp cơm Bento', tags: 'GRID', cover: 'egg', stages: [grid(4, 4, 0.9, 11, ['apple', 'carrot', 'egg', 'cookie', 'tomato', 'broccoli'], PASTEL)] },
@@ -63,6 +63,14 @@ export const LEVELS: LevelDef[] = [
   { id: 29, title: 'Gấp đồ vào tủ quần áo', tags: 'GRID+RULE', cover: 'shirt', surface: 'wood', stages: [grid(6, 6, 0.9, 290, ['shirt', 'sock', 'hat', 'towel', 'shoe'], PASTEL), order(ramp('shirt', gradient(6, 200, 20, 65, 62)), [6])] },
   { id: 30, title: 'Cốp xe cắm trại cuối tuần', tags: 'CLEAN+GRID', cover: 'car', surface: 'grass', stages: [sweep(6, 'dust'), grid(8, 8, 0.88, 300, ['tin', 'ball', 'bear', 'can', 'box', 'towel', 'bottle', 'car'], BRIGHT), fin('trunk')] },
 ]
+
+/** Kid-friendly countdown per level (seconds). Levels 1–5 are untimed. */
+const TIME_LIMITS: Record<number, number> = {
+  6: 120, 7: 130, 8: 140, 9: 150, 10: 180,
+  11: 150, 12: 150, 13: 160, 14: 165, 15: 170, 16: 210, 17: 165, 18: 175, 19: 180, 20: 210,
+  21: 180, 22: 190, 23: 200, 24: 240, 25: 210, 26: 220, 27: 200, 28: 210, 29: 230, 30: 270,
+}
+export const LEVELS: LevelDef[] = RAW_LEVELS.map((l) => ({ ...l, timeLimitSec: TIME_LIMITS[l.id] }))
 
 export const TOTAL_LEVELS = LEVELS.length
 export const MAX_STARS = TOTAL_LEVELS * 3

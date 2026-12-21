@@ -5,7 +5,7 @@
  */
 import { snapFx } from '../services/fx'
 export type Material = 'wood' | 'glass' | 'metal' | 'soft' | 'clean'
-export type UISound = 'pop_up' | 'click_rotate' | 'snap' | 'wrong' | 'tape_slice' | 'pen_scratch' | 'win_chime'
+export type UISound = 'pop_up' | 'click_rotate' | 'snap' | 'wrong' | 'tape_slice' | 'pen_scratch' | 'win_chime' | 'tick'
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
 /** C major scale climbed by consecutive snap combos (C5 … E6). */
@@ -317,6 +317,10 @@ class SoundEngine {
         this.tone(860 * p, 0.08, 'sine', 0.05 * v, 0.01, 500 * p)
         break
       }
+      case 'tick': // soft wooden tock (gentle countdown warning)
+        this.tone(700 * p, 0.05, 'sine', 0.16 * v, 0, 520 * p, undefined, 0.002)
+        this.noise(0.02, 'bandpass', 1800, 2, 0.05 * v)
+        break
       case 'tape_slice': // fun rip + magic chime
         this.noise(0.34, 'highpass', 1400, 0.7, 0.16 * v, 0, 4600)
         this.noise(0.3, 'bandpass', 3000, 4, 0.04 * v)
